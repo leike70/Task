@@ -17,7 +17,7 @@ if errorlevel 4 exit /b 0
 
 if errorlevel 3 (
     echo.
-    powershell -ExecutionPolicy Bypass -File "%~dp0apps\pc-bridge\scripts\install-startup.ps1"
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0apps\pc-bridge\scripts\install-startup.ps1"
     echo.
     pause
     exit /b 0
