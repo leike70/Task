@@ -1,0 +1,18 @@
+{
+  "name": "shixiang-flow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "随手投递、AI整理与电脑版 DSH 协同执行的个人事项清单",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:mobile": "npm --workspace=@shixiang/mobile run dev",
+    "dev:mailbox": "npm --workspace=@shixiang/mailbox run dev:node",
+    "dev:bridge": "npm --workspace=@shixiang/pc-bridge run start",
+    "build": "npm --workspace=@shixiang/shared run build && npm --workspace=@shixiang/mobile run build && npm --workspace=@shixiang/mailbox run build && npm --workspace=@shixiang/pc-bridge run build",
+    "typecheck": "npm --workspace=@shixiang/shared run typecheck && npm --workspace=@shixiang/mobile run typecheck && npm --workspace=@shixiang/mailbox run typecheck && npm --workspace=@shixiang/pc-bridge run typecheck",
+    "test": "npm --workspace=@shixiang/shared run test && npm --workspace=@shixiang/mailbox run test"
+  }
+}

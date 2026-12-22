@@ -1,0 +1,13 @@
+name = "shixiang-mailbox"
+main = "src/worker.ts"
+compatibility_date = "2026-01-01"
+
+# 部署步骤：
+# 1. npx wrangler kv namespace create MAILBOX_KV
+# 2. 将生成的 id 填入下方 id 字段
+# 3. npx wrangler secret put MAILBOX_TOKEN
+# 4. npx wrangler deploy
+
+[[kv_namespaces]]
+binding = "MAILBOX_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"

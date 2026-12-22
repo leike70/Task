@@ -1,0 +1,9 @@
+# Enable DSH's local credentials service & full web fetch/search capabilities
+# so headless profile reads stored keys and browses/fetches web pages freely.
+- id: credentials
+  disabled: false
+- id: tool-web
+  disabled: false
+  config:
+    fetch: true
+    searchTimeoutMs: 60000

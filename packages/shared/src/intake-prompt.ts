@@ -1,0 +1,120 @@
+import type { ExtractedItemCandidate, Item } from './types.ts';
+
+export function formatExistingItemsForPrompt(items: Item[], limit = 30): string {
+  const active = items.filter((i) => i.status === 'active').slice(0, limit);
+  if (active.length === 0) return '（当前暂无活跃事项）';
+  return active
+    .map((item) => {
+      const time = item.kind === 'event' ? item.startAt ?? item.dueAt : item.dueAt ?? item.startAt;
+      return `- [${item.id}] (${item.kind === 'event' ? '日程' : '任务'}) ${item.title}${time ? ` | 时间: ${time}` : ''}`;
+    })
+    .join('\n');
+}
+
+export function buildIntakeSystemPrompt(now: Date, existingItems: Item[]): string {
+  const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+  const offsetMin = -now.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const hh = String(Math.floor(Math.abs(offsetMin) / 60)).padStart(2, '0');
+  const mm = String(Math.abs(offsetMin) % 60).padStart(2, '0');
+  const tz = `${sign}${hh}:${mm}`;
+  const localIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}T${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(
+    2,
+    '0'
+  )}:00${tz}`;
+
+  return `你是「事项清单」的精准结构化整理引擎。用户会一次性丢给你杂乱的文字、聊天记录或一张/多张截图，请你把其中所有值得追踪的个人事项提取为严格的 JSON。
+
+当前本地时间：${localIso}（${weekdays[now.getDay()]}）
+用户现有活跃事项列表（用于识别重复或改期通知）：
+${formatExistingItemsForPrompt(existingItems)}
+
+领域规则：
+1. 严格区分两种类型：
+   - "task"（任务）：需要用户主动行动并打勾完成（如交作业、提交材料、买东西、修改文档），时间写入 dueAt（截止时间）。
+   - "event"（日程）：固定时间点或时间段发生的事件（如考试、开会、讲座、开放报名抢课节点），时间写入 startAt（可选 endAt）。
+2. 所有日期必须结合「当前本地时间」换算为带时区偏移（${tz}）的完整 ISO 8601 字符串，例如 "2026-12-25T23:59:00${tz}"。
+   - 若只提到日期没提具体几点：任务默认设为当天 23:59:00${tz}，日程默认设为当天 09:00:00${tz}。
+   - 若确实没有明确时间（纯无期限待办），dueAt/startAt 设为 null，timeAmbiguous 设为 false。
+   - 若时间表达模糊（如“过几天”、“大概下周吧”、“待定”），将 timeAmbiguous 设为 true 并在 conflictReason 简述原因。
+3. 若新素材是对「现有活跃事项」的改期、补充或高度重复：设置 action="update" 并填写 matchedItemId，以及简短的 conflictReason（例如“原周五汇报改期至下周一”）。否则 action="create"。
+4. 为每条事项打 1-2 个简短中文标签（tags），如 ["学业/MOOC"]、["项目"]、["生活"]、["考试"]、["竞赛"]。
+5. 尽量把「地点/线上平台」（如 "教三 201"、"腾讯会议 123-456"、"中国大学MOOC"、"学习通"）单独提取到 location 字段；在 notes 中用一句精炼的话概括核心内容、提交要求或关键注意事项（让用户在首页卡片一眼看清是什么事）。
+6. 只输出一个合法 JSON 对象，不要输出任何额外解释文字。格式：
+{
+  "items": [
+    {
+      "action": "create" | "update",
+      "matchedItemId": null | "item_xxx",
+      "kind": "task" | "event",
+      "title": "简明清晰的标题（不超过36字）",
+      "location": "地点、教室、会议室或提交平台（可选，无则省略或null）",
+      "notes": "一句话核心总结：要做什么、提交格式、携带材料或注意事项（强烈建议填写）",
+      "dueAt": "ISO字符串或null",
+      "startAt": "ISO字符串或null",
+      "endAt": "ISO字符串或null",
+      "tags": ["标签1"],
+      "confidence": "high" | "medium" | "low",
+      "timeAmbiguous": false,
+      "conflictReason": "可选说明"
+    }
+  ]
+}`;
+}
+
+export function extractJsonObjectFromText(raw: string): unknown {
+  const trimmed = raw.trim();
+  // Remove optional <think>...</think> reasoning blocks from DeepSeek reasoner models
+  const withoutThink = trimmed.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+
+  // Prefer fenced json block if present
+  const fenceMatch = withoutThink.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenceMatch?.[1]?.trim() ?? withoutThink;
+
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(candidate.slice(start, end + 1));
+    }
+    throw new Error('AI 返回内容不是合法的 JSON 格式');
+  }
+}
+
+export function parseIntakeResponse(rawText: string): ExtractedItemCandidate[] {
+  const parsed = extractJsonObjectFromText(rawText) as { items?: unknown } | unknown[];
+  const list = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === 'object' && Array.isArray((parsed as { items?: unknown }).items)
+      ? (parsed as { items: unknown[] }).items
+      : [];
+
+  return list
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((entry): ExtractedItemCandidate => ({
+      action: entry.action === 'update' ? 'update' : 'create',
+      matchedItemId: typeof entry.matchedItemId === 'string' ? entry.matchedItemId : null,
+      kind: entry.kind === 'event' ? 'event' : 'task',
+      title: typeof entry.title === 'string' ? entry.title.trim() : '',
+      location:
+        typeof entry.location === 'string' && entry.location.trim()
+          ? entry.location.trim()
+          : undefined,
+      notes: typeof entry.notes === 'string' ? entry.notes.trim() : undefined,
+      dueAt: typeof entry.dueAt === 'string' && entry.dueAt.trim() ? entry.dueAt.trim() : null,
+      startAt: typeof entry.startAt === 'string' && entry.startAt.trim() ? entry.startAt.trim() : null,
+      endAt: typeof entry.endAt === 'string' && entry.endAt.trim() ? entry.endAt.trim() : null,
+      tags: Array.isArray(entry.tags)
+        ? entry.tags.filter((t): t is string => typeof t === 'string')
+        : [],
+      confidence:
+        entry.confidence === 'low' || entry.confidence === 'medium' ? entry.confidence : 'high',
+      timeAmbiguous: Boolean(entry.timeAmbiguous),
+      conflictReason: typeof entry.conflictReason === 'string' ? entry.conflictReason : undefined,
+    }))
+    .filter((item) => item.title.length > 0);
+}

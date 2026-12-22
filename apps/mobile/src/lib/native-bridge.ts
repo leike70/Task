@@ -1,0 +1,450 @@
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import {
+  getPrimaryTimestamp,
+  type AppSettings,
+  type Item,
+} from '@shixiang/shared';
+import { extractItemHighlights, formatItemTimeDisplay } from './format';
+
+export interface SharedIntentPayload {
+  text?: string;
+  images?: Array<{ name: string; mimeType: string; dataUrl: string }>;
+}
+
+export interface NotificationDiagnostics {
+  native: boolean;
+  notificationsEnabled: boolean;
+  canScheduleExactAlarms: boolean;
+  pendingCount: number;
+  sdkInt?: number;
+  systemNowMs?: number;
+  timeZone?: string;
+}
+
+interface WidgetBridgePluginInterface {
+  consumePendingShare(): Promise<SharedIntentPayload>;
+  consumePendingNotificationItem(): Promise<{ itemId?: string }>;
+  getSystemTime(): Promise<{ nowMs: number; timeZone: string; offsetMinutes: number }>;
+  showInstantNotification(options: {
+    id?: number;
+    title: string;
+    body: string;
+    itemId?: string;
+  }): Promise<{ ok: boolean; systemNowMs: number }>;
+  scheduleExactTestNotification(options: {
+    delayMs: number;
+    title: string;
+    body: string;
+  }): Promise<{ ok: boolean; exact: boolean; systemNowMs: number; fireAtMs: number }>;
+  syncExactReminders(options: {
+    remindersJson: string;
+  }): Promise<{ scheduledCount: number; systemNowMs: number; exact: boolean }>;
+  getNotificationDiagnostics(): Promise<{
+    notificationsEnabled: boolean;
+    canScheduleExactAlarms: boolean;
+    sdkInt: number;
+    systemNowMs?: number;
+    timeZone?: string;
+    nativePendingCount?: number;
+  }>;
+  openNotificationSettings(): Promise<void>;
+  openExactAlarmSettings(): Promise<void>;
+}
+
+const WidgetBridge = registerPlugin<WidgetBridgePluginInterface>('WidgetBridge');
+
+const REMINDER_CHANNEL_ID = 'shixiang_reminders_v2';
+const DSH_CHANNEL_ID = 'shixiang_dsh_v1';
+
+let channelsReady = false;
+
+async function ensureNotificationChannels(): Promise<void> {
+  if (!Capacitor.isNativePlatform() || channelsReady) return;
+  try {
+    await LocalNotifications.createChannel({
+      id: REMINDER_CHANNEL_ID,
+      name: '日程与待办精准提醒',
+      description: '在设定的时间节点弹出横幅与响铃提醒',
+      importance: 5,
+      visibility: 1,
+      sound: 'default',
+      vibration: true,
+      lights: true,
+      lightColor: '#0B57D0',
+    });
+    await LocalNotifications.createChannel({
+      id: DSH_CHANNEL_ID,
+      name: '电脑版 DSH 执行通知',
+      description: '电脑端 DSH 完成远程任务后的结果推送',
+      importance: 4,
+      visibility: 1,
+      sound: 'default',
+      vibration: true,
+    });
+    channelsReady = true;
+  } catch {
+    // ignore channel errors on non-Android platforms
+  }
+}
+
+export async function triggerHaptic(style: 'light' | 'medium' = 'light'): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await Haptics.impact({
+      style: style === 'medium' ? ImpactStyle.Medium : ImpactStyle.Light,
+    });
+  } catch {
+    // ignore on unsupported devices
+  }
+}
+
+export async function consumePendingAndroidShare(): Promise<SharedIntentPayload | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    const res = await WidgetBridge.consumePendingShare();
+    if (res && (res.text || (res.images && res.images.length > 0))) {
+      return res;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function stableReminderId(itemId: string, leadMinutes: number): number {
+  const key = `${itemId}:${leadMinutes}`;
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) {
+    hash = (hash * 31 + key.charCodeAt(i)) | 0;
+  }
+  return 1000 + (Math.abs(hash) % 850_000);
+}
+
+export async function getSystemClockSnapshot(): Promise<{
+  nowMs: number;
+  timeZone: string;
+  fromNative: boolean;
+}> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const res = await WidgetBridge.getSystemTime();
+      if (typeof res?.nowMs === 'number' && res.nowMs > 0) {
+        return {
+          nowMs: res.nowMs,
+          timeZone: res.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local',
+          fromNative: true,
+        };
+      }
+    } catch {
+      // fallback to JS clock
+    }
+  }
+  return {
+    nowMs: Date.now(),
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local',
+    fromNative: false,
+  };
+}
+
+function formatClockHms(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/**
+ * Schedules high-priority exact Android local notifications ahead of upcoming deadlines/events
+ * anchored directly to the device's Android system clock (AlarmManager.setAlarmClock).
+ */
+export async function rescheduleLocalReminders(
+  items: Item[],
+  cfg: AppSettings['notifications']
+): Promise<{ scheduledCount: number; granted: boolean }> {
+  if (!Capacitor.isNativePlatform()) {
+    return { scheduledCount: 0, granted: false };
+  }
+  try {
+    await ensureNotificationChannels();
+
+    // Always clear legacy Capacitor-scheduled reminder IDs so there are zero duplicate notifications
+    try {
+      const pending = await LocalNotifications.getPending();
+      const reminderPending = pending.notifications.filter((n) => n.id >= 1000 && n.id < 900_000);
+      if (reminderPending.length > 0) {
+        await LocalNotifications.cancel({ notifications: reminderPending });
+      }
+    } catch {
+      // ignore
+    }
+
+    if (!cfg.enabled || cfg.leadMinutesBefore.length === 0) {
+      await WidgetBridge.syncExactReminders({ remindersJson: '[]' });
+      return { scheduledCount: 0, granted: true };
+    }
+
+    let perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') {
+      perm = await LocalNotifications.requestPermissions();
+      if (perm.display !== 'granted') {
+        await WidgetBridge.syncExactReminders({ remindersJson: '[]' });
+        return { scheduledCount: 0, granted: false };
+      }
+    }
+
+    const clock = await getSystemClockSnapshot();
+    const now = clock.nowMs;
+    const candidates: Array<{
+      id: number;
+      fireAt: number;
+      title: string;
+      body: string;
+      itemId: string;
+    }> = [];
+
+    for (const item of items) {
+      if (item.status !== 'active') continue;
+      const targetMs = getPrimaryTimestamp(item);
+      if (!targetMs || targetMs <= now + 2_000) continue;
+
+      const highlights = extractItemHighlights(item);
+      const timeInfo = formatItemTimeDisplay(item, now);
+      const bodyParts = [item.title];
+      if (highlights.location) bodyParts.push(`地点：${highlights.location}`);
+      if (timeInfo.hasTime) bodyParts.push(timeInfo.exactText);
+
+      for (const leadMin of cfg.leadMinutesBefore) {
+        const fireAt = targetMs - leadMin * 60 * 1000;
+        if (fireAt <= now + 2_000) continue;
+
+        let title: string;
+        if (leadMin === 0) {
+          title = item.kind === 'event' ? '日程现在开始' : '待办截止时间已到';
+        } else if (leadMin >= 1440) {
+          const days = Math.round(leadMin / 1440);
+          title = item.kind === 'event' ? `日程提醒 · ${days} 天后开始` : `截止提醒 · 剩 ${days} 天`;
+        } else if (leadMin >= 60) {
+          const hours = Math.round(leadMin / 60);
+          title = item.kind === 'event' ? `日程提醒 · ${hours} 小时后开始` : `截止提醒 · 剩 ${hours} 小时`;
+        } else {
+          title = item.kind === 'event' ? `日程提醒 · ${leadMin} 分钟后开始` : `截止提醒 · 剩 ${leadMin} 分钟`;
+        }
+
+        candidates.push({
+          id: stableReminderId(item.id, leadMin),
+          fireAt,
+          title,
+          body: bodyParts.join(' · '),
+          itemId: item.id,
+        });
+      }
+    }
+
+    // Prioritize soonest reminders first so imminent alerts are never crowded out
+    candidates.sort((a, b) => a.fireAt - b.fireAt);
+    const toSchedule = candidates.slice(0, 60);
+
+    const syncRes = await WidgetBridge.syncExactReminders({
+      remindersJson: JSON.stringify(toSchedule),
+    });
+
+    return { scheduledCount: syncRes?.scheduledCount ?? toSchedule.length, granted: true };
+  } catch {
+    return { scheduledCount: 0, granted: false };
+  }
+}
+
+export async function getNotificationDiagnostics(): Promise<NotificationDiagnostics> {
+  if (!Capacitor.isNativePlatform()) {
+    return {
+      native: false,
+      notificationsEnabled: false,
+      canScheduleExactAlarms: false,
+      pendingCount: 0,
+      systemNowMs: Date.now(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local',
+    };
+  }
+  try {
+    await ensureNotificationChannels();
+    const diag = await WidgetBridge.getNotificationDiagnostics();
+    return {
+      native: true,
+      notificationsEnabled: Boolean(diag.notificationsEnabled),
+      canScheduleExactAlarms: Boolean(diag.canScheduleExactAlarms),
+      pendingCount: diag.nativePendingCount ?? 0,
+      sdkInt: diag.sdkInt,
+      systemNowMs: diag.systemNowMs ?? Date.now(),
+      timeZone: diag.timeZone,
+    };
+  } catch {
+    return {
+      native: true,
+      notificationsEnabled: false,
+      canScheduleExactAlarms: false,
+      pendingCount: 0,
+      systemNowMs: Date.now(),
+    };
+  }
+}
+
+export async function sendInstantTestNotification(): Promise<{ ok: boolean; message: string }> {
+  if (!Capacitor.isNativePlatform()) {
+    return { ok: false, message: '请在 Android 手机 App 内测试系统弹窗通知' };
+  }
+  try {
+    await ensureNotificationChannels();
+    let perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') {
+      perm = await LocalNotifications.requestPermissions();
+    }
+    if (perm.display !== 'granted') {
+      return { ok: false, message: '系统通知权限未开启，请点下方「系统通知与横幅设置」开启' };
+    }
+
+    const clock = await getSystemClockSnapshot();
+    const nowText = formatClockHms(clock.nowMs);
+    const res = await WidgetBridge.showInstantNotification({
+      title: 'Task · 即时通知测试',
+      body: `系统时间 ${nowText}，点击即弹窗通知通道完全正常！`,
+    });
+    if (!res.ok) {
+      return { ok: false, message: '系统拦截了通知弹窗，请点下方「系统通知与横幅设置」开启横幅权限' };
+    }
+    return {
+      ok: true,
+      message: `已于系统时间 ${formatClockHms(res.systemNowMs)} 立即弹出通知（零延迟）`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `即时弹窗失败：${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+export async function sendTestNotificationNow(): Promise<{ ok: boolean; message: string }> {
+  if (!Capacitor.isNativePlatform()) {
+    return { ok: false, message: '请在 Android 手机 App 内测试系统弹窗通知' };
+  }
+  try {
+    await ensureNotificationChannels();
+    let perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') {
+      perm = await LocalNotifications.requestPermissions();
+    }
+    if (perm.display !== 'granted') {
+      return { ok: false, message: '系统通知权限未开启，请点下方「系统通知与横幅设置」开启' };
+    }
+
+    const res = await WidgetBridge.scheduleExactTestNotification({
+      delayMs: 5000,
+      title: 'Task · 5秒系统闹钟测试',
+      body: '已按手机系统时钟通过 AlarmClock 精准触发，到点绝不延迟！',
+    });
+    const startClock = formatClockHms(res.systemNowMs);
+    const fireClock = formatClockHms(res.fireAtMs);
+    if (!res.exact) {
+      return {
+        ok: true,
+        message: `当前系统时间 ${startClock} → 目标 ${fireClock}（注意：未开启「精确闹钟权限」，系统可能延迟数秒，建议点下方开启）`,
+      };
+    }
+    return {
+      ok: true,
+      message: `已按系统时间排程：${startClock} → ${fireClock} 准点弹出（AlarmClock 最高精度）`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: `排程 5 秒测试失败：${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+export async function openSystemNotificationSettings(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await WidgetBridge.openNotificationSettings();
+  } catch {
+    // ignore
+  }
+}
+
+export async function openSystemExactAlarmSettings(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await WidgetBridge.openExactAlarmSettings();
+  } catch {
+    // ignore
+  }
+}
+
+export function subscribeNotificationTap(onTapItemId: (itemId: string) => void): () => void {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  let active = true;
+  let lnHandle: { remove: () => Promise<void> } | null = null;
+  let appHandle: { remove: () => Promise<void> } | null = null;
+
+  const checkNativeTap = async () => {
+    try {
+      const res = await WidgetBridge.consumePendingNotificationItem();
+      if (active && res?.itemId) {
+        onTapItemId(res.itemId);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  void checkNativeTap();
+
+  void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+    if (isActive && active) {
+      void checkNativeTap();
+    }
+  }).then((h) => {
+    appHandle = h;
+  });
+
+  void LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+    const itemId = event.notification?.extra?.itemId;
+    if (typeof itemId === 'string' && itemId) {
+      onTapItemId(itemId);
+    }
+  }).then((h) => {
+    lnHandle = h;
+  });
+  return () => {
+    active = false;
+    void lnHandle?.remove();
+    void appHandle?.remove();
+  };
+}
+
+export async function notifyDispatchCompleted(title: string, summary: string): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await ensureNotificationChannels();
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') return;
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: 960_000 + Math.floor(Date.now() % 30_000),
+          title: `电脑版 DSH 已完成：${title}`,
+          body: summary.slice(0, 120),
+          channelId: DSH_CHANNEL_ID,
+          smallIcon: 'ic_stat_shixiang',
+          sound: 'default',
+          autoCancel: true,
+          schedule: { at: new Date(Date.now() + 800), allowWhileIdle: true },
+        },
+      ],
+    });
+  } catch {
+    // ignore
+  }
+}

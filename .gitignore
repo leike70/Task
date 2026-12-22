@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.wrangler/
+.env
+.env.local
+*.log
+*.apk
+*.tsbuildinfo
+apps/mobile/android/
+apps/mobile/ios/
+apps/mailbox/data/
+.DS_Store
+Thumbs.db

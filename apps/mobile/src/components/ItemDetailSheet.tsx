@@ -1,0 +1,587 @@
+import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  FileText,
+  Image as ImageIcon,
+  Laptop,
+  MapPin,
+  Pencil,
+  RotateCcw,
+  Square,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { isItemOverdue, type DispatchRecord, type Intake, type Item } from '@shixiang/shared';
+import {
+  extractItemHighlights,
+  formatItemTimeDisplay,
+  fromDatetimeLocalValue,
+  toDatetimeLocalValue,
+} from '../lib/format';
+import { SheetDialog } from './SheetDialog';
+
+interface ItemDetailSheetProps {
+  item: Item | null;
+  sourceIntake?: Intake;
+  relatedDispatches: DispatchRecord[];
+  onClose: () => void;
+  onToggleDone: (id: string) => void;
+  onUpdate: (id: string, patch: Partial<Item>) => void;
+  onDelete: (id: string) => void;
+  onOpenDispatchForItem: (item: Item) => void;
+  onCancelDispatch: (dispatchId: string) => void;
+  onNotify: (msg: string) => void;
+}
+
+function buildQuickDateIso(offsetDays: number, hour: number, minute: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  d.setHours(hour, minute, 0, 0);
+  return d.toISOString();
+}
+
+export function ItemDetailSheet({
+  item,
+  sourceIntake,
+  relatedDispatches,
+  onClose,
+  onToggleDone,
+  onUpdate,
+  onDelete,
+  onOpenDispatchForItem,
+  onCancelDispatch,
+  onNotify,
+}: ItemDetailSheetProps) {
+  const [editing, setEditing] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [kind, setKind] = useState<'task' | 'event'>('task');
+  const [location, setLocation] = useState('');
+  const [notes, setNotes] = useState('');
+  const [dateValue, setDateValue] = useState('');
+  const [tagsText, setTagsText] = useState('');
+
+  useEffect(() => {
+    if (!item) {
+      setEditing(false);
+      setLightboxUrl(null);
+      return;
+    }
+    setTitle(item.title);
+    setKind(item.kind);
+    setLocation(item.location ?? '');
+    setNotes(item.notes ?? '');
+    setDateValue(
+      toDatetimeLocalValue(
+        item.kind === 'event' ? item.startAt ?? item.dueAt : item.dueAt ?? item.startAt
+      )
+    );
+    setTagsText(item.tags.join(', '));
+  }, [item]);
+
+  // Reset to read view whenever opening a different item
+  useEffect(() => {
+    setEditing(false);
+    setLightboxUrl(null);
+  }, [item?.id]);
+
+  if (!item) return null;
+
+  const nowMs = Date.now();
+  const isDone = item.status === 'done';
+  const overdue = isItemOverdue(item, nowMs);
+  const timeInfo = formatItemTimeDisplay(item, nowMs);
+  const highlights = extractItemHighlights(item);
+
+  const handleSave = () => {
+    if (!title.trim()) return;
+    const iso = fromDatetimeLocalValue(dateValue);
+    const tags = tagsText
+      .split(/[,，\s]+/)
+      .map((s) => s.replace(/^#/, '').trim())
+      .filter(Boolean);
+    onUpdate(item.id, {
+      title: title.trim(),
+      kind,
+      location: location.trim() || undefined,
+      notes: notes.trim() || undefined,
+      dueAt: kind === 'task' ? iso : null,
+      startAt: kind === 'event' ? iso : null,
+      tags,
+    });
+    setEditing(false);
+    onNotify('已保存修改');
+  };
+
+  const handleQuickReschedule = (offsetDays: number, label: string) => {
+    const iso = buildQuickDateIso(
+      offsetDays,
+      item.kind === 'event' ? 14 : 23,
+      item.kind === 'event' ? 0 : 59
+    );
+    onUpdate(
+      item.id,
+      item.kind === 'event' ? { startAt: iso, dueAt: null } : { dueAt: iso, startAt: null }
+    );
+    onNotify(`已调整时间至${label}`);
+  };
+
+  const leadingAction = editing ? (
+    <button
+      type="button"
+      className="m3-back-btn"
+      aria-label="返回详情"
+      onClick={() => setEditing(false)}
+    >
+      <ArrowLeft size={19} strokeWidth={2.2} />
+    </button>
+  ) : undefined;
+
+  const trailingAction = !editing ? (
+    <button
+      type="button"
+      className="m3-sheet-action-btn"
+      onClick={() => setEditing(true)}
+      aria-label="编辑事项"
+      title="编辑"
+    >
+      <Pencil size={17} />
+    </button>
+  ) : undefined;
+
+  return (
+    <SheetDialog
+      open={Boolean(item)}
+      onClose={onClose}
+      title={editing ? '编辑事项' : ''}
+      leadingAction={leadingAction}
+      trailingAction={trailingAction}
+    >
+      {!editing ? (
+        /* ==================== READ-FIRST EDITORIAL VIEW ==================== */
+        <div className="m3-detail-view">
+          {/* Hero Title & Semantic Badges */}
+          <div className="m3-detail-hero">
+            <div className="m3-detail-badges">
+              <span className={`m3-badge ${item.kind === 'event' ? 'primary' : 'neutral'}`}>
+                {item.kind === 'event' ? <Calendar size={12} /> : <Check size={12} />}
+                {item.kind === 'event' ? '日程活动' : '待办任务'}
+              </span>
+              {isDone ? (
+                <span className="m3-badge green">
+                  <CheckCircle2 size={12} />
+                  已完成
+                </span>
+              ) : overdue ? (
+                <span className="m3-badge urgent">{timeInfo.dayTag}</span>
+              ) : timeInfo.hasTime ? (
+                <span
+                  className={`m3-badge ${
+                    timeInfo.tone === 'today' ? 'amber' : 'primary'
+                  }`}
+                >
+                  {timeInfo.dayTag}
+                </span>
+              ) : null}
+            </div>
+
+            <h2 className={`m3-detail-title ${isDone ? 'is-done' : ''}`}>{item.title}</h2>
+          </div>
+
+          {/* Clean Google Calendar-Style Information Rows */}
+          <div className="m3-detail-card">
+            <div className="m3-detail-row">
+              <span className="m3-detail-row-icon tone-blue">
+                <Clock size={17} />
+              </span>
+              <div className="m3-detail-row-body">
+                <div className="m3-detail-row-main">
+                  {timeInfo.hasTime ? timeInfo.exactText : '无固定截止日期（随时待办）'}
+                </div>
+                {!isDone && (
+                  <div className="m3-detail-quick-dates">
+                    <button
+                      type="button"
+                      className="m3-mini-chip-btn"
+                      onClick={() => handleQuickReschedule(0, '今天')}
+                    >
+                      改今天
+                    </button>
+                    <button
+                      type="button"
+                      className="m3-mini-chip-btn"
+                      onClick={() => handleQuickReschedule(1, '明天')}
+                    >
+                      推明天
+                    </button>
+                    <button
+                      type="button"
+                      className="m3-mini-chip-btn"
+                      onClick={() => handleQuickReschedule(3, '3天后')}
+                    >
+                      +3天
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {highlights.location && (
+              <div className="m3-detail-row">
+                <span className="m3-detail-row-icon tone-teal">
+                  <MapPin size={17} />
+                </span>
+                <div className="m3-detail-row-body">
+                  <div className="m3-detail-row-label">地点 / 平台</div>
+                  <div className="m3-detail-row-main">{highlights.location}</div>
+                </div>
+                <button
+                  type="button"
+                  className="m3-row-copy-btn"
+                  aria-label="复制地点"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(highlights.location!);
+                    onNotify('已复制地点信息');
+                  }}
+                >
+                  <Copy size={15} />
+                </button>
+              </div>
+            )}
+
+            {item.tags.length > 0 && (
+              <div className="m3-detail-row">
+                <span className="m3-detail-row-icon tone-purple">
+                  <Tag size={16} />
+                </span>
+                <div className="m3-detail-row-body">
+                  <div className="m3-detail-tag-list">
+                    {item.tags.map((tag) => (
+                      <span key={tag} className="m3-tonal-chip">
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Spacious Full Summary / Notes Reading Surface */}
+          {item.notes && (
+            <div className="m3-detail-notes-card">
+              <div className="m3-detail-notes-head">
+                <FileText size={14} />
+                <span>核心内容与要求</span>
+              </div>
+              <div className="m3-detail-notes-body">{item.notes}</div>
+            </div>
+          )}
+
+          {/* Original Screenshots Gallery (Tap for Built-in Lightbox!) */}
+          {sourceIntake && (sourceIntake.attachments.length > 0 || sourceIntake.rawText) && (
+            <div className="m3-sub-block">
+              <div className="m3-group-caption">
+                <ImageIcon size={13} style={{ verticalAlign: -2, marginRight: 5 }} />
+                原始投递溯源
+              </div>
+              {sourceIntake.attachments.length > 0 && (
+                <div className="thumb-grid">
+                  {sourceIntake.attachments.map((att) => (
+                    <button
+                      key={att.id}
+                      type="button"
+                      className="thumb-wrap"
+                      onClick={() => setLightboxUrl(att.dataUrl)}
+                      aria-label="查看大图"
+                    >
+                      <img src={att.dataUrl} alt={att.name} />
+                    </button>
+                  ))}
+                </div>
+              )}
+              {sourceIntake.rawText && (
+                <div className="m3-artifact-card" style={{ whiteSpace: 'pre-wrap' }}>
+                  {sourceIntake.rawText}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Related DSH Dispatches */}
+          {relatedDispatches.length > 0 && (
+            <div className="m3-sub-block">
+              <div className="m3-group-caption">电脑版 DSH 执行记录</div>
+              {relatedDispatches.map((dsp) => (
+                <div key={dsp.id} className="m3-dispatch-card">
+                  <div className="m3-dispatch-head">
+                    <strong style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {dsp.title}
+                    </strong>
+                    <span
+                      className={`m3-badge ${
+                        dsp.status === 'completed'
+                          ? 'green'
+                          : dsp.status === 'failed'
+                            ? 'urgent'
+                            : dsp.status === 'cancelled'
+                              ? 'neutral'
+                              : dsp.status === 'running' || dsp.status === 'claimed'
+                                ? 'primary'
+                                : 'amber'
+                      }`}
+                    >
+                      {dsp.status === 'completed'
+                        ? '已完成'
+                        : dsp.status === 'failed'
+                          ? '失败'
+                          : dsp.status === 'cancelled'
+                            ? '已终止'
+                            : dsp.status === 'running' || dsp.status === 'claimed'
+                              ? '执行中'
+                              : '排队中'}
+                    </span>
+                  </div>
+                  {(dsp.status === 'queued' ||
+                    dsp.status === 'claimed' ||
+                    dsp.status === 'running') && (
+                    <div style={{ marginTop: 8 }}>
+                      <button
+                        type="button"
+                        className="m3-btn-stop-inline"
+                        onClick={() => onCancelDispatch(dsp.id)}
+                      >
+                        <Square size={11} fill="currentColor" />
+                        终止任务
+                      </button>
+                    </div>
+                  )}
+                  {dsp.result?.summary && (
+                    <div className="m3-dispatch-summary">{dsp.result.summary}</div>
+                  )}
+                  {dsp.result?.artifacts?.map((a, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className="m3-artifact-card"
+                      style={{ textAlign: 'left', width: '100%' }}
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(a.path);
+                        onNotify(`已复制路径：${a.label}`);
+                      }}
+                    >
+                      <span className="m3-artifact-title">{a.label}</span>
+                      <span className="mono m3-artifact-path">{a.path}</span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Comfortable Bottom Action Bar */}
+          <div className="m3-action-bar" style={{ marginTop: 4 }}>
+            {item.kind === 'task' ? (
+              <button
+                type="button"
+                className={isDone ? 'm3-btn-tonal' : 'm3-btn-filled'}
+                style={{ flex: 1 }}
+                onClick={() => {
+                  onToggleDone(item.id);
+                  if (!isDone) onClose();
+                }}
+              >
+                {isDone ? <RotateCcw size={16} /> : <Check size={17} strokeWidth={2.6} />}
+                {isDone ? '恢复为待办' : '标记已完成'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="m3-btn-filled"
+                style={{ flex: 1 }}
+                onClick={() => setEditing(true)}
+              >
+                <Pencil size={15} />
+                编辑日程
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="m3-btn-tonal"
+              onClick={() => {
+                onClose();
+                onOpenDispatchForItem(item);
+              }}
+            >
+              <Laptop size={16} />
+              交给 DSH
+            </button>
+
+            <button
+              type="button"
+              className="m3-btn-danger-icon"
+              onClick={() => {
+                onDelete(item.id);
+                onClose();
+              }}
+              aria-label="删除事项"
+            >
+              <Trash2 size={17} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* ==================== CLEAN EDIT MODE ==================== */
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className="m3-segmented">
+            <button
+              type="button"
+              className={`m3-seg-btn ${kind === 'task' ? 'active' : ''}`}
+              onClick={() => setKind('task')}
+            >
+              {kind === 'task' && <Check size={14} strokeWidth={2.5} />}
+              <span>待办任务</span>
+            </button>
+            <button
+              type="button"
+              className={`m3-seg-btn ${kind === 'event' ? 'active' : ''}`}
+              onClick={() => setKind('event')}
+            >
+              {kind === 'event' && <Calendar size={14} strokeWidth={2.2} />}
+              <span>日程活动</span>
+            </button>
+          </div>
+
+          <div className="m3-surface-card">
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="detail-title">
+                标题
+              </label>
+              <input
+                id="detail-title"
+                className="m3-input"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="detail-location">
+                地点 / 平台
+              </label>
+              <input
+                id="detail-location"
+                className="m3-input"
+                placeholder="教三 201、腾讯会议、MOOC…"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+              />
+            </div>
+
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="detail-notes">
+                一句话总结 / 详细要求
+              </label>
+              <textarea
+                id="detail-notes"
+                className="m3-textarea"
+                style={{ minHeight: 92 }}
+                placeholder="补充核心要求、材料或注意事项…"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="m3-surface-card">
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="detail-time">
+                {kind === 'event' ? '开始时间' : '截止时间（留空则为随时待办）'}
+              </label>
+              <input
+                id="detail-time"
+                type="datetime-local"
+                className="m3-input"
+                value={dateValue}
+                onChange={(e) => setDateValue(e.target.value)}
+              />
+              {dateValue && (
+                <div className="m3-quick-presets">
+                  <button
+                    type="button"
+                    className="m3-tonal-chip"
+                    onClick={() => setDateValue('')}
+                  >
+                    清除日期（转为随时待办）
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="detail-tags">
+                标签（逗号或空格分隔）
+              </label>
+              <input
+                id="detail-tags"
+                className="m3-input"
+                placeholder="学业, 考试, 项目"
+                value={tagsText}
+                onChange={(e) => setTagsText(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="m3-action-bar">
+            <button
+              type="button"
+              className="m3-btn-tonal"
+              onClick={() => setEditing(false)}
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              className="m3-btn-filled"
+              style={{ flex: 1 }}
+              onClick={handleSave}
+            >
+              保存修改
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Native Fullscreen Image Lightbox Overlay */}
+      {lightboxUrl && (
+        <div
+          className="m3-lightbox"
+          role="dialog"
+          aria-label="原图预览"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            className="m3-lightbox-close"
+            aria-label="关闭大图"
+            onClick={() => setLightboxUrl(null)}
+          >
+            <X size={22} />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="原始截图大图"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
+    </SheetDialog>
+  );
+}

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist Google Workspace-inspired open ring + rising checkmark -->
+    <!-- Google Red: top-left arc (200deg -> 305deg) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M31.45,45.79 A24,24 0 0,1 67.77,34.34"
+        android:strokeWidth="6.8"
+        android:strokeColor="#EA4335"
+        android:strokeLineCap="round" />
+    <!-- Google Yellow: bottom-left arc (115deg -> 200deg) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43.86,75.75 A24,24 0 0,1 31.45,45.79"
+        android:strokeWidth="6.8"
+        android:strokeColor="#FBBC04"
+        android:strokeLineCap="round" />
+    <!-- Google Blue: bottom-right arc (0deg -> 115deg) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M78,54 A24,24 0 0,1 43.86,75.75"
+        android:strokeWidth="6.8"
+        android:strokeColor="#4285F4"
+        android:strokeLineCap="round" />
+    <!-- Checkmark short descending leg (Google Blue) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M43.2,54.2 L51.4,62.4"
+        android:strokeWidth="6.8"
+        android:strokeColor="#4285F4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Checkmark rising wing breaking through top-right opening (Google Green) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M51.4,62.4 L76.6,37.2"
+        android:strokeWidth="6.8"
+        android:strokeColor="#34A853"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

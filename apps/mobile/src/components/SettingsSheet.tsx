@@ -1,0 +1,1249 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowLeft,
+  Bell,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Copy,
+  Cpu,
+  Download,
+  Eye,
+  EyeOff,
+  Laptop,
+  Loader2,
+  Moon,
+  Palette,
+  Plus,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sun,
+  Trash2,
+  Upload,
+  Wifi,
+  Zap,
+} from 'lucide-react';
+import { createId, type AppSettings, type BridgeHeartbeat, type QuickAction } from '@shixiang/shared';
+import { testApiConnection } from '../lib/ai-chat';
+import { extractHostLabel, maskSecret } from '../lib/format';
+import { getActiveDirectTunnelUrl } from '../lib/mailbox';
+import {
+  getNotificationDiagnostics,
+  getSystemClockSnapshot,
+  openSystemExactAlarmSettings,
+  openSystemNotificationSettings,
+  sendInstantTestNotification,
+  sendTestNotificationNow,
+  type NotificationDiagnostics,
+} from '../lib/native-bridge';
+import { SheetDialog } from './SheetDialog';
+
+export type SettingsSubPage =
+  | 'root'
+  | 'api'
+  | 'dsh'
+  | 'preferences'
+  | 'actions'
+  | 'theme'
+  | 'notifications'
+  | 'backup';
+
+interface SettingsSheetProps {
+  open: boolean;
+  initialPage?: SettingsSubPage;
+  onClose: () => void;
+  settings: AppSettings;
+  bridgeStatus: BridgeHeartbeat | null;
+  directTunnelActive: boolean;
+  itemsCount: number;
+  quickActions: QuickAction[];
+  onSaveSettings: (next: AppSettings) => void;
+  onSetTheme: (theme: AppSettings['theme']) => void;
+  onSaveQuickActions: (next: QuickAction[]) => void;
+  onExportBackup: () => string;
+  onImportBackup: (rawJson: string) => { addedItems: number };
+}
+
+const API_PRESETS = [
+  { label: 'deepseek-flash', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-flash' },
+];
+
+const LEAD_TIME_OPTIONS = [
+  { minutes: 1440, label: '提前 1 天提醒' },
+  { minutes: 60, label: '提前 1 小时提醒' },
+  { minutes: 15, label: '提前 15 分钟提醒' },
+  { minutes: 0, label: '到点准时提醒' },
+];
+
+const PAGE_TITLES: Record<SettingsSubPage, string> = {
+  root: '设置',
+  api: '内置 AI 接口',
+  dsh: '电脑 DSH 连接',
+  preferences: '对话与投递偏好',
+  actions: 'DSH 快捷指令',
+  theme: '外观与主题',
+  notifications: '到期提醒',
+  backup: '本地备份与恢复',
+};
+
+export function SettingsSheet({
+  open,
+  initialPage = 'root',
+  onClose,
+  settings,
+  bridgeStatus,
+  directTunnelActive,
+  itemsCount,
+  quickActions,
+  onSaveSettings,
+  onSetTheme,
+  onSaveQuickActions,
+  onExportBackup,
+  onImportBackup,
+}: SettingsSheetProps) {
+  const [page, setPage] = useState<SettingsSubPage>('root');
+  const [draft, setDraft] = useState<AppSettings>(settings);
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [showGithubToken, setShowGithubToken] = useState(false);
+  const [showHttpToken, setShowHttpToken] = useState(false);
+  const [pairJson, setPairJson] = useState('');
+  const [pairNotice, setPairNotice] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [newActionTitle, setNewActionTitle] = useState('');
+  const [newActionPrompt, setNewActionPrompt] = useState('');
+  const [testingApi, setTestingApi] = useState(false);
+  const [apiTestResult, setApiTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [backupInput, setBackupInput] = useState('');
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [notifDiag, setNotifDiag] = useState<NotificationDiagnostics | null>(null);
+  const [notifFeedback, setNotifFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [sendingTestNotif, setSendingTestNotif] = useState(false);
+  const [sendingInstantNotif, setSendingInstantNotif] = useState(false);
+  const [systemClockText, setSystemClockText] = useState<string>('');
+
+  const prevOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (!open || page !== 'notifications') return;
+    let alive = true;
+    let offsetMs = 0;
+    const formatClock = (ms: number) =>
+      new Date(ms).toLocaleTimeString('zh-CN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      });
+
+    void getNotificationDiagnostics().then((d) => {
+      if (alive) setNotifDiag(d);
+    });
+    void getSystemClockSnapshot().then((snap) => {
+      if (!alive) return;
+      offsetMs = snap.nowMs - Date.now();
+      setSystemClockText(`${formatClock(snap.nowMs)} (${snap.timeZone})`);
+    });
+
+    const timer = window.setInterval(() => {
+      if (alive) {
+        setSystemClockText((prev) => {
+          const tzPart = prev.includes('(') ? prev.slice(prev.indexOf('(')) : '';
+          return tzPart ? `${formatClock(Date.now() + offsetMs)} ${tzPart}` : formatClock(Date.now() + offsetMs);
+        });
+      }
+    }, 1000);
+
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [open, page, settings.notifications]);
+
+  // Only reset active sub-page & notices when transitioning closed -> open.
+  // Prevents saving a toggle inside a sub-page from kicking the user back to root!
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      setDraft(settings);
+      setPage(initialPage);
+      setPairNotice(null);
+      setSaveNotice(null);
+      setBackupNotice(null);
+      setApiTestResult(null);
+    }
+    prevOpenRef.current = open;
+  }, [open, initialPage, settings]);
+
+  // Keep draft synced when settings hydrate in background while closed
+  useEffect(() => {
+    if (!open) {
+      setDraft(settings);
+    }
+  }, [open, settings]);
+
+  const osDark =
+    typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches;
+
+  const hasSavedApi = Boolean(settings.api.apiKey.trim());
+  const isOnline = Boolean(bridgeStatus?.online);
+  const activeTunnelUrl = getActiveDirectTunnelUrl();
+
+  const apiSubtitle = hasSavedApi
+    ? `${settings.api.model || '已配置'} · ${extractHostLabel(settings.api.baseUrl)}`
+    : '未配置 API Key · 点此填入';
+
+  const dshSubtitle = isOnline
+    ? directTunnelActive
+      ? '直连在线 · 实时无冷却通道'
+      : `${bridgeStatus?.hostname ?? 'Windows 电脑'} · 云端在线`
+    : settings.mailbox.gistId || settings.mailbox.baseUrl
+      ? '已配对 · 当前离线（自动排队）'
+      : '尚未配对电脑端';
+
+  const themeSubtitle =
+    settings.theme === 'system'
+      ? `跟随系统（当前${osDark ? '深色' : '浅色'}）`
+      : settings.theme === 'light'
+        ? '浅色 · Material 清爽模式'
+        : '深色 · Material 深炭护眼';
+
+  const notifSubtitle = settings.notifications.enabled
+    ? `已开启 · ${settings.notifications.leadMinutesBefore.length} 个提醒节点`
+    : '已关闭本地到期推送';
+
+  const prefEngineLabel =
+    settings.api.defaultIntakeEngine === 'dsh' ? '默认电脑 DSH' : '默认内置 API';
+  const prefPermLabel =
+    (settings.preferences?.defaultDshPermission ?? 'full') === 'full'
+      ? '全权限执行'
+      : '受限安全区';
+  const prefSubtitle = `${prefEngineLabel} · ${prefPermLabel}`;
+
+  const handleSaveDraft = () => {
+    onSaveSettings(draft);
+    setSaveNotice('已保存并立即生效');
+    window.setTimeout(() => setSaveNotice(null), 2400);
+  };
+
+  const handleImportPair = () => {
+    try {
+      const parsed = JSON.parse(pairJson.trim()) as {
+        mode?: 'http' | 'gist';
+        mailboxUrl?: string;
+        token?: string;
+        gistId?: string;
+        githubToken?: string;
+      };
+      if (parsed.gistId || parsed.mailboxUrl || parsed.token || parsed.githubToken) {
+        const nextMode: 'http' | 'gist' =
+          parsed.mode === 'gist' || Boolean(parsed.gistId) ? 'gist' : 'http';
+        const next: AppSettings = {
+          ...draft,
+          mailbox: {
+            ...draft.mailbox,
+            mode: nextMode,
+            baseUrl: parsed.mailboxUrl ?? draft.mailbox.baseUrl,
+            token: parsed.token ?? draft.mailbox.token,
+            gistId: parsed.gistId ?? draft.mailbox.gistId,
+            githubToken: parsed.githubToken ?? draft.mailbox.githubToken,
+          },
+        };
+        setDraft(next);
+        onSaveSettings(next);
+        setPairJson('');
+        setPairNotice('配对信息已导入并生效');
+      } else {
+        setPairNotice('JSON 中未找到有效的 Gist ID 或信箱地址');
+      }
+    } catch {
+      setPairNotice('配对 JSON 格式不正确，请完整复制整行');
+    }
+  };
+
+  const handleTestApi = async () => {
+    setTestingApi(true);
+    setApiTestResult(null);
+    try {
+      const res = await testApiConnection(draft.api);
+      setApiTestResult(
+        res.ok
+          ? { ok: true, message: `连通正常 · ${res.model} · ${res.latencyMs}ms` }
+          : { ok: false, message: res.error || '连接失败' }
+      );
+    } finally {
+      setTestingApi(false);
+    }
+  };
+
+  const handleAddQuickAction = () => {
+    if (!newActionTitle.trim() || !newActionPrompt.trim()) return;
+    onSaveQuickActions([
+      ...quickActions,
+      {
+        id: createId('qa'),
+        title: newActionTitle.trim(),
+        subtitle: '自定义 DSH 指令',
+        icon: 'terminal',
+        prompt: newActionPrompt.trim(),
+        permission: draft.preferences?.defaultDshPermission ?? 'full',
+      },
+    ]);
+    setNewActionTitle('');
+    setNewActionPrompt('');
+  };
+
+  const handleToggleLeadMinutes = (minutes: number) => {
+    const exists = draft.notifications.leadMinutesBefore.includes(minutes);
+    const nextList = exists
+      ? draft.notifications.leadMinutesBefore.filter((m) => m !== minutes)
+      : [...draft.notifications.leadMinutesBefore, minutes].sort((a, b) => b - a);
+    const next: AppSettings = {
+      ...draft,
+      notifications: { ...draft.notifications, leadMinutesBefore: nextList },
+    };
+    setDraft(next);
+    onSaveSettings(next);
+  };
+
+  const handleCopyBackup = async () => {
+    const json = onExportBackup();
+    try {
+      await navigator.clipboard?.writeText(json);
+      setBackupNotice(`已复制 ${itemsCount} 条事项的 JSON 备份`);
+    } catch {
+      setBackupInput(json);
+      setBackupNotice('已生成备份内容在下方文本框中，可长按复制');
+    }
+  };
+
+  const handleDownloadBackup = () => {
+    const json = onExportBackup();
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `shixiang-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupNotice(`已导出 ${itemsCount} 条事项备份文件`);
+  };
+
+  const handleRestoreBackup = () => {
+    if (!backupInput.trim()) return;
+    try {
+      const res = onImportBackup(backupInput.trim());
+      setBackupInput('');
+      setBackupNotice(`已安全合并导入 ${res.addedItems} 条新事项（原数据未覆盖）`);
+    } catch (err) {
+      setBackupNotice(err instanceof Error ? err.message : '备份 JSON 解析失败');
+    }
+  };
+
+  const backButton =
+    page !== 'root' ? (
+      <button
+        type="button"
+        className="m3-back-btn"
+        aria-label="返回设置主页"
+        onClick={() => {
+          setPage('root');
+          setSaveNotice(null);
+        }}
+      >
+        <ArrowLeft size={20} strokeWidth={2.2} />
+      </button>
+    ) : undefined;
+
+  return (
+    <SheetDialog open={open} onClose={onClose} title={PAGE_TITLES[page]} leadingAction={backButton}>
+      {/* ==================== LEVEL 1: GOOGLE PIXEL M3 SETTINGS ==================== */}
+      {page === 'root' && (
+        <div className="m3-sheet-stack">
+          {/* Quick 1-Tap Appearance Strip (Removed from Home Header to keep Home ultra-clean) */}
+          <div className="m3-segmented">
+            <button
+              type="button"
+              className={`m3-seg-btn ${settings.theme === 'light' ? 'active' : ''}`}
+              onClick={() => onSetTheme('light')}
+            >
+              <Sun size={14} />
+              <span>浅色</span>
+            </button>
+            <button
+              type="button"
+              className={`m3-seg-btn ${settings.theme === 'dark' ? 'active' : ''}`}
+              onClick={() => onSetTheme('dark')}
+            >
+              <Moon size={14} />
+              <span>深色</span>
+            </button>
+            <button
+              type="button"
+              className={`m3-seg-btn ${settings.theme === 'system' ? 'active' : ''}`}
+              onClick={() => onSetTheme('system')}
+            >
+              <Palette size={14} />
+              <span>跟随系统</span>
+            </button>
+          </div>
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">AI 与电脑互联</div>
+            <div className="m3-list-group">
+              <button type="button" className="m3-setting-row" onClick={() => setPage('api')}>
+                <span className="m3-tonal-icon tone-blue">
+                  <Cpu size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">内置 AI 接口</span>
+                  <span className="m3-setting-sub">{apiSubtitle}</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+
+              <button type="button" className="m3-setting-row" onClick={() => setPage('dsh')}>
+                <span className="m3-tonal-icon tone-green">
+                  <Laptop size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">电脑 DSH 连接</span>
+                  <span className={`m3-setting-sub ${isOnline ? 'online' : ''}`}>{dshSubtitle}</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+
+              <button
+                type="button"
+                className="m3-setting-row"
+                onClick={() => setPage('preferences')}
+              >
+                <span className="m3-tonal-icon tone-indigo">
+                  <SlidersHorizontal size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">对话与投递偏好</span>
+                  <span className="m3-setting-sub">{prefSubtitle}</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+
+              <button type="button" className="m3-setting-row" onClick={() => setPage('actions')}>
+                <span className="m3-tonal-icon tone-purple">
+                  <Zap size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">DSH 快捷指令</span>
+                  <span className="m3-setting-sub">已配置 {quickActions.length} 条一键指令</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+            </div>
+          </div>
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">通知与外观详情</div>
+            <div className="m3-list-group">
+              <button
+                type="button"
+                className="m3-setting-row"
+                onClick={() => setPage('notifications')}
+              >
+                <span className="m3-tonal-icon tone-amber">
+                  <Bell size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">到期提醒</span>
+                  <span className="m3-setting-sub">{notifSubtitle}</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+
+              <button type="button" className="m3-setting-row" onClick={() => setPage('theme')}>
+                <span className="m3-tonal-icon tone-indigo">
+                  <Palette size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">外观与主题说明</span>
+                  <span className="m3-setting-sub">{themeSubtitle}</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+            </div>
+          </div>
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">数据与安全</div>
+            <div className="m3-list-group">
+              <button type="button" className="m3-setting-row" onClick={() => setPage('backup')}>
+                <span className="m3-tonal-icon tone-teal">
+                  <ShieldCheck size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">本地备份与恢复</span>
+                  <span className="m3-setting-sub">本机已安全保存 {itemsCount} 条事项</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+            </div>
+            <div className="m3-group-footer">
+              所有事项、对话与配置均保存在本机 IndexedDB，覆盖更新 App 不会丢失任何数据。
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: BUILT-IN AI API ==================== */}
+      {page === 'api' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className={`m3-dsh-hero ${hasSavedApi ? 'online' : ''}`}>
+            <div className="m3-dsh-hero-icon">
+              <Cpu size={19} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="m3-dsh-hero-title">
+                {hasSavedApi ? settings.api.model || 'API 已就绪' : '尚未配置 API Key'}
+              </div>
+              <div className="m3-dsh-hero-sub mono">
+                {extractHostLabel(settings.api.baseUrl)} · {maskSecret(settings.api.apiKey)}
+              </div>
+            </div>
+          </div>
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">常用模型预设</div>
+            <div className="m3-quick-presets">
+              {API_PRESETS.map((preset) => (
+                <button
+                  key={preset.model}
+                  type="button"
+                  className={`m3-tonal-chip ${draft.api.model === preset.model ? 'active' : ''}`}
+                  onClick={() =>
+                    setDraft({
+                      ...draft,
+                      api: { ...draft.api, baseUrl: preset.baseUrl, model: preset.model },
+                    })
+                  }
+                >
+                  {draft.api.model === preset.model && <Check size={13} strokeWidth={2.6} />}
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="m3-surface-card">
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="api-base">
+                接口地址 (Base URL)
+              </label>
+              <input
+                id="api-base"
+                className="m3-input"
+                placeholder="https://api.deepseek.com/v1"
+                value={draft.api.baseUrl}
+                onChange={(e) =>
+                  setDraft({ ...draft, api: { ...draft.api, baseUrl: e.target.value } })
+                }
+              />
+            </div>
+
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="api-key">
+                API Key
+              </label>
+              <div className="m3-secret-wrap">
+                <input
+                  id="api-key"
+                  className="m3-input mono"
+                  type={showApiKey ? 'text' : 'password'}
+                  placeholder="sk-..."
+                  value={draft.api.apiKey}
+                  onChange={(e) =>
+                    setDraft({ ...draft, api: { ...draft.api, apiKey: e.target.value } })
+                  }
+                />
+                <button
+                  type="button"
+                  className="m3-eye-btn"
+                  onClick={() => setShowApiKey((v) => !v)}
+                  aria-label={showApiKey ? '隐藏 API Key' : '显示 API Key'}
+                >
+                  {showApiKey ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
+            </div>
+
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="api-model">
+                模型名称
+              </label>
+              <input
+                id="api-model"
+                className="m3-input"
+                placeholder="deepseek-flash"
+                value={draft.api.model}
+                onChange={(e) =>
+                  setDraft({ ...draft, api: { ...draft.api, model: e.target.value } })
+                }
+              />
+            </div>
+          </div>
+
+          {apiTestResult && (
+            <div className={`m3-inline-feedback ${apiTestResult.ok ? 'ok' : 'err'}`}>
+              {apiTestResult.ok && <CheckCircle2 size={15} />}
+              <span>{apiTestResult.message}</span>
+            </div>
+          )}
+          {saveNotice && <div className="m3-inline-feedback ok">{saveNotice}</div>}
+
+          <div className="m3-action-bar">
+            <button
+              type="button"
+              className="m3-btn-tonal"
+              style={{ flex: 1 }}
+              disabled={testingApi}
+              onClick={() => void handleTestApi()}
+            >
+              {testingApi ? <Loader2 size={15} className="spin" /> : <Zap size={15} />}
+              测试连通
+            </button>
+            <button
+              type="button"
+              className="m3-btn-filled"
+              style={{ flex: 1 }}
+              onClick={handleSaveDraft}
+            >
+              保存更改
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: PC DSH CONNECTION ==================== */}
+      {page === 'dsh' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className={`m3-dsh-hero ${isOnline ? 'online' : ''}`}>
+            <div className="m3-dsh-hero-icon">
+              {directTunnelActive && isOnline ? <Wifi size={19} /> : <Laptop size={19} />}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="m3-dsh-hero-title">{dshSubtitle}</div>
+              {activeTunnelUrl && (
+                <div className="m3-dsh-hero-sub mono">
+                  直连隧道：{extractHostLabel(activeTunnelUrl)}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">通道模式</div>
+            <div className="m3-segmented">
+              <button
+                type="button"
+                className={`m3-seg-btn ${draft.mailbox.mode === 'gist' ? 'active' : ''}`}
+                onClick={() => setDraft({ ...draft, mailbox: { ...draft.mailbox, mode: 'gist' } })}
+              >
+                免费 Gist + 自动直连
+              </button>
+              <button
+                type="button"
+                className={`m3-seg-btn ${draft.mailbox.mode === 'http' ? 'active' : ''}`}
+                onClick={() => setDraft({ ...draft, mailbox: { ...draft.mailbox, mode: 'http' } })}
+              >
+                自定义 HTTP 信箱
+              </button>
+            </div>
+          </div>
+
+          <div className="m3-surface-card">
+            {draft.mailbox.mode === 'gist' ? (
+              <>
+                <div className="m3-field-block">
+                  <label className="m3-field-label" htmlFor="dsh-gist">
+                    Private Gist ID
+                  </label>
+                  <input
+                    id="dsh-gist"
+                    className="m3-input mono"
+                    placeholder="Private Gist ID"
+                    value={draft.mailbox.gistId ?? ''}
+                    onChange={(e) =>
+                      setDraft({ ...draft, mailbox: { ...draft.mailbox, gistId: e.target.value } })
+                    }
+                  />
+                </div>
+                <div className="m3-field-block">
+                  <label className="m3-field-label" htmlFor="dsh-gh-token">
+                    GitHub Token
+                  </label>
+                  <div className="m3-secret-wrap">
+                    <input
+                      id="dsh-gh-token"
+                      className="m3-input mono"
+                      type={showGithubToken ? 'text' : 'password'}
+                      placeholder="ghp_..."
+                      value={draft.mailbox.githubToken ?? ''}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          mailbox: { ...draft.mailbox, githubToken: e.target.value },
+                        })
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="m3-eye-btn"
+                      onClick={() => setShowGithubToken((v) => !v)}
+                      aria-label="切换显示 Token"
+                    >
+                      {showGithubToken ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="m3-field-block">
+                  <label className="m3-field-label" htmlFor="dsh-http-url">
+                    信箱地址
+                  </label>
+                  <input
+                    id="dsh-http-url"
+                    className="m3-input"
+                    placeholder="https://..."
+                    value={draft.mailbox.baseUrl}
+                    onChange={(e) =>
+                      setDraft({ ...draft, mailbox: { ...draft.mailbox, baseUrl: e.target.value } })
+                    }
+                  />
+                </div>
+                <div className="m3-field-block">
+                  <label className="m3-field-label" htmlFor="dsh-http-token">
+                    配对 Token
+                  </label>
+                  <div className="m3-secret-wrap">
+                    <input
+                      id="dsh-http-token"
+                      className="m3-input mono"
+                      type={showHttpToken ? 'text' : 'password'}
+                      placeholder="配对 Token"
+                      value={draft.mailbox.token}
+                      onChange={(e) =>
+                        setDraft({ ...draft, mailbox: { ...draft.mailbox, token: e.target.value } })
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="m3-eye-btn"
+                      onClick={() => setShowHttpToken((v) => !v)}
+                      aria-label="切换显示 Token"
+                    >
+                      {showHttpToken ? <EyeOff size={17} /> : <Eye size={17} />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="m3-surface-card">
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="dsh-pair-json">
+                一键导入电脑配对 JSON
+              </label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  id="dsh-pair-json"
+                  className="m3-input"
+                  style={{ flex: 1 }}
+                  placeholder="粘贴电脑「查看手机配对码.bat」输出的 JSON"
+                  value={pairJson}
+                  onChange={(e) => setPairJson(e.target.value)}
+                />
+                <button type="button" className="m3-btn-tonal compact" onClick={handleImportPair}>
+                  导入
+                </button>
+              </div>
+              {pairNotice && <div className="m3-inline-feedback ok">{pairNotice}</div>}
+            </div>
+          </div>
+
+          {saveNotice && <div className="m3-inline-feedback ok">{saveNotice}</div>}
+          <button type="button" className="m3-btn-filled" onClick={handleSaveDraft}>
+            保存连接配置
+          </button>
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: CHAT & INTAKE PREFERENCES ==================== */}
+      {page === 'preferences' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">默认投递整理引擎</div>
+            <div className="m3-segmented">
+              <button
+                type="button"
+                className={`m3-seg-btn ${draft.api.defaultIntakeEngine === 'api' ? 'active' : ''}`}
+                onClick={() => {
+                  const next: AppSettings = {
+                    ...draft,
+                    api: { ...draft.api, defaultIntakeEngine: 'api' },
+                  };
+                  setDraft(next);
+                  onSaveSettings(next);
+                }}
+              >
+                内置多模态 API（秒整理）
+              </button>
+              <button
+                type="button"
+                className={`m3-seg-btn ${draft.api.defaultIntakeEngine === 'dsh' ? 'active' : ''}`}
+                onClick={() => {
+                  const next: AppSettings = {
+                    ...draft,
+                    api: { ...draft.api, defaultIntakeEngine: 'dsh' },
+                  };
+                  setDraft(next);
+                  onSaveSettings(next);
+                }}
+              >
+                电脑版 DSH 整理
+              </button>
+            </div>
+            <div className="m3-group-footer">
+              投递页面会自动沿用此默认选项，需要时仍可单次轻点切换。
+            </div>
+          </div>
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">AI 对话行为</div>
+            <div className="m3-list-group">
+              <div className="m3-setting-row">
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">内置 DS 自动关联当前事项</span>
+                  <span className="m3-setting-sub">
+                    开启后，内置 DS 能直接看到你的日程与待办并帮你排优先级
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.preferences?.chatIncludeTaskContext ?? true}
+                  className={`m3-switch ${
+                    (draft.preferences?.chatIncludeTaskContext ?? true) ? 'on' : ''
+                  }`}
+                  onClick={() => {
+                    const curr = draft.preferences?.chatIncludeTaskContext ?? true;
+                    const next: AppSettings = {
+                      ...draft,
+                      preferences: {
+                        ...draft.preferences,
+                        defaultDshPermission:
+                          draft.preferences?.defaultDshPermission ?? 'full',
+                        chatIncludeTaskContext: !curr,
+                      },
+                    };
+                    setDraft(next);
+                    onSaveSettings(next);
+                  }}
+                >
+                  <span className="m3-switch-thumb">
+                    {(draft.preferences?.chatIncludeTaskContext ?? true) && (
+                      <Check size={12} strokeWidth={3} />
+                    )}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">电脑 DSH 默认执行权限</div>
+            <div className="m3-segmented">
+              <button
+                type="button"
+                className={`m3-seg-btn ${
+                  (draft.preferences?.defaultDshPermission ?? 'full') === 'full' ? 'active' : ''
+                }`}
+                onClick={() => {
+                  const next: AppSettings = {
+                    ...draft,
+                    preferences: {
+                      ...draft.preferences,
+                      chatIncludeTaskContext: draft.preferences?.chatIncludeTaskContext ?? true,
+                      defaultDshPermission: 'full',
+                    },
+                  };
+                  setDraft(next);
+                  onSaveSettings(next);
+                }}
+              >
+                放开全权限（推荐）
+              </button>
+              <button
+                type="button"
+                className={`m3-seg-btn ${
+                  draft.preferences?.defaultDshPermission === 'restricted' ? 'active' : ''
+                }`}
+                onClick={() => {
+                  const next: AppSettings = {
+                    ...draft,
+                    preferences: {
+                      ...draft.preferences,
+                      chatIncludeTaskContext: draft.preferences?.chatIncludeTaskContext ?? true,
+                      defaultDshPermission: 'restricted',
+                    },
+                  };
+                  setDraft(next);
+                  onSaveSettings(next);
+                }}
+              >
+                受限安全工作区
+              </button>
+            </div>
+            <div className="m3-group-footer">
+              全权限模式下，电脑版 DSH 可直接联网打开网页、读写本地文件与执行操作，无需反复确认；内置 DS 也已开启实时联网与直接操作事项能力。
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: QUICK ACTIONS ==================== */}
+      {page === 'actions' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">已有指令（在底部「电脑 DSH」面板一键触发）</div>
+            <div className="m3-list-group">
+              {quickActions.map((qa) => (
+                <div key={qa.id} className="m3-setting-row">
+                  <div className="m3-setting-copy">
+                    <span className="m3-setting-title">{qa.title}</span>
+                    <span className="m3-setting-sub">{qa.prompt}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="m3-btn-danger-icon compact"
+                    aria-label={`删除 ${qa.title}`}
+                    onClick={() => onSaveQuickActions(quickActions.filter((x) => x.id !== qa.id))}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="m3-surface-card">
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="qa-title">
+                新建指令名称
+              </label>
+              <input
+                id="qa-title"
+                className="m3-input"
+                placeholder="如：查教务处最新通知"
+                value={newActionTitle}
+                onChange={(e) => setNewActionTitle(e.target.value)}
+              />
+            </div>
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="qa-prompt">
+                给电脑版 DSH 的要求
+              </label>
+              <textarea
+                id="qa-prompt"
+                className="m3-textarea"
+                style={{ minHeight: 82 }}
+                placeholder="写明要电脑做什么、输出什么结果…"
+                value={newActionPrompt}
+                onChange={(e) => setNewActionPrompt(e.target.value)}
+              />
+            </div>
+            <button type="button" className="m3-btn-filled" onClick={handleAddQuickAction}>
+              <Plus size={16} />
+              添加到快捷指令
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: THEME ==================== */}
+      {page === 'theme' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">选择外观模式</div>
+            <div className="m3-list-group">
+              {(
+                [
+                  {
+                    id: 'system',
+                    title: '跟随系统',
+                    sub: `自动适配手机主题（当前为${osDark ? '深色' : '浅色'}）`,
+                  },
+                  {
+                    id: 'light',
+                    title: '浅色模式',
+                    sub: 'Material 3 通透浅蓝灰画布 + 纯白大卡片',
+                  },
+                  {
+                    id: 'dark',
+                    title: '深色模式',
+                    sub: 'Material 3 柔和深炭画布，夜晚阅读不刺眼',
+                  },
+                ] as const
+              ).map((opt) => {
+                const active = settings.theme === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`m3-setting-row ${active ? 'is-selected' : ''}`}
+                    onClick={() => {
+                      onSetTheme(opt.id);
+                      setDraft((d) => ({ ...d, theme: opt.id }));
+                    }}
+                  >
+                    <div className="m3-setting-copy">
+                      <span className="m3-setting-title">{opt.title}</span>
+                      <span className="m3-setting-sub">{opt.sub}</span>
+                    </div>
+                    <span className={`m3-radio ${active ? 'checked' : ''}`}>
+                      {active && <span className="m3-radio-dot" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: NOTIFICATIONS ==================== */}
+      {page === 'notifications' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          {/* Live Android Notification Readiness Card */}
+          <div
+            className={`m3-dsh-hero ${
+              notifDiag?.native && notifDiag.notificationsEnabled && notifDiag.canScheduleExactAlarms
+                ? 'online'
+                : ''
+            }`}
+          >
+            <div className="m3-dsh-hero-icon">
+              <Bell size={19} />
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="m3-dsh-hero-title">
+                {!notifDiag?.native
+                  ? 'Android 原生精准提醒'
+                  : notifDiag.notificationsEnabled
+                    ? notifDiag.canScheduleExactAlarms
+                      ? `提醒通道已就绪 · 已排程 ${notifDiag.pendingCount} 条`
+                      : '通知已开，请授权精确闹钟防延迟'
+                    : '系统通知权限未开启'}
+              </div>
+              <div className="m3-dsh-hero-sub">
+                {!notifDiag?.native
+                  ? '在 Android 手机端安装后自动启用高优先级横幅弹窗'
+                  : `系统时钟 ${systemClockText || '同步中…'} · AlarmClock 最高精度`}
+              </div>
+            </div>
+          </div>
+
+          <div className="m3-list-group">
+            <div className="m3-setting-row">
+              <div className="m3-setting-copy">
+                <span className="m3-setting-title">启用本地到期提醒</span>
+                <span className="m3-setting-sub">在重要任务和日程到来前弹出横幅并响铃</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={draft.notifications.enabled}
+                className={`m3-switch ${draft.notifications.enabled ? 'on' : ''}`}
+                onClick={() => {
+                  const next: AppSettings = {
+                    ...draft,
+                    notifications: {
+                      ...draft.notifications,
+                      enabled: !draft.notifications.enabled,
+                    },
+                  };
+                  setDraft(next);
+                  onSaveSettings(next);
+                }}
+              >
+                <span className="m3-switch-thumb">
+                  {draft.notifications.enabled && <Check size={12} strokeWidth={3} />}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {draft.notifications.enabled && (
+            <div className="m3-sub-block">
+              <div className="m3-group-caption">提醒时机（可多选，修改后自动重排）</div>
+              <div className="m3-list-group">
+                {LEAD_TIME_OPTIONS.map((opt) => {
+                  const selected = draft.notifications.leadMinutesBefore.includes(opt.minutes);
+                  return (
+                    <button
+                      key={opt.minutes}
+                      type="button"
+                      className="m3-setting-row"
+                      onClick={() => handleToggleLeadMinutes(opt.minutes)}
+                    >
+                      <span className="m3-setting-title" style={{ flex: 1 }}>
+                        {opt.label}
+                      </span>
+                      <span className={`m3-check-box ${selected ? 'checked' : ''}`}>
+                        {selected && <Check size={13} strokeWidth={3} />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {notifFeedback && (
+            <div className={`m3-inline-feedback ${notifFeedback.ok ? 'ok' : 'warn'}`}>
+              <span>{notifFeedback.message}</span>
+            </div>
+          )}
+
+          {/* 1-Tap Verification & System Permission Shortcuts */}
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">弹窗测试与系统权限</div>
+            <button
+              type="button"
+              className="m3-btn-filled"
+              disabled={sendingInstantNotif}
+              onClick={async () => {
+                setSendingInstantNotif(true);
+                setNotifFeedback(null);
+                try {
+                  const res = await sendInstantTestNotification();
+                  setNotifFeedback(res);
+                  const fresh = await getNotificationDiagnostics();
+                  setNotifDiag(fresh);
+                } finally {
+                  setSendingInstantNotif(false);
+                }
+              }}
+            >
+              {sendingInstantNotif ? <Loader2 size={15} className="spin" /> : <Zap size={15} />}
+              立即弹出通知（点击即弹）
+            </button>
+
+            <button
+              type="button"
+              className="m3-btn-tonal"
+              disabled={sendingTestNotif}
+              onClick={async () => {
+                setSendingTestNotif(true);
+                setNotifFeedback(null);
+                try {
+                  const res = await sendTestNotificationNow();
+                  setNotifFeedback(res);
+                  const fresh = await getNotificationDiagnostics();
+                  setNotifDiag(fresh);
+                } finally {
+                  setSendingTestNotif(false);
+                }
+              }}
+            >
+              {sendingTestNotif ? <Loader2 size={15} className="spin" /> : <Bell size={15} />}
+              5 秒精准闹钟测试（按手机系统时间）
+            </button>
+
+            <div className="m3-action-bar">
+              <button
+                type="button"
+                className="m3-btn-tonal compact"
+                style={{ flex: 1 }}
+                onClick={() => void openSystemNotificationSettings()}
+              >
+                系统通知与横幅设置
+              </button>
+              <button
+                type="button"
+                className="m3-btn-tonal compact"
+                style={{ flex: 1 }}
+                onClick={() => void openSystemExactAlarmSettings()}
+              >
+                精确闹钟权限
+              </button>
+            </div>
+            <div className="m3-group-footer">
+              若手机开启了激进省电策略（如小米/华为/OPPO），建议在系统设置中开启「横幅通知」与「允许后台高耗电/自启动」，确保锁屏准点弹出。
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: LOCAL BACKUP ==================== */}
+      {page === 'backup' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">导出备份（共 {itemsCount} 条事项，不含密钥）</div>
+            <div className="m3-list-group">
+              <button
+                type="button"
+                className="m3-setting-row"
+                onClick={() => void handleCopyBackup()}
+              >
+                <span className="m3-tonal-icon tone-blue">
+                  <Copy size={17} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">复制 JSON 备份到剪贴板</span>
+                  <span className="m3-setting-sub">方便粘贴到备忘录或微信收藏</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+              <button type="button" className="m3-setting-row" onClick={handleDownloadBackup}>
+                <span className="m3-tonal-icon tone-green">
+                  <Download size={17} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">导出为 .json 备份文件</span>
+                  <span className="m3-setting-sub">保存到手机下载目录随时迁移</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+            </div>
+          </div>
+
+          <div className="m3-surface-card">
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="backup-restore">
+                安全合并恢复（绝不覆盖现有事项）
+              </label>
+              <textarea
+                id="backup-restore"
+                className="m3-textarea"
+                style={{ minHeight: 86 }}
+                placeholder="粘贴备份 JSON 内容到这里…"
+                value={backupInput}
+                onChange={(e) => setBackupInput(e.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              className="m3-btn-tonal"
+              disabled={!backupInput.trim()}
+              onClick={handleRestoreBackup}
+            >
+              <Upload size={16} />
+              安全合并导入
+            </button>
+          </div>
+
+          {backupNotice && <div className="m3-inline-feedback ok">{backupNotice}</div>}
+        </div>
+      )}
+    </SheetDialog>
+  );
+}
