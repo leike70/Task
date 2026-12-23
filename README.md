@@ -8,6 +8,19 @@
 
 ---
 
+## 📦 成品软件直接下载（开箱即用）
+
+本仓库**不仅包含完整源码，还直接提供现成可安装的成品软件**（为避免二进制大文件污染 Git 历史，APK 通过 **GitHub Releases** 发布而非直接堆在源码树里）：
+
+| 端侧 | 成品形态 | 获取方式 | 说明 |
+| :--- | :--- | :--- | :--- |
+| **Android 手机端（Task App）** | 已打包好的 `.apk` 安装包 | 👉 **[前往 Releases 下载最新 APK](https://github.com/leike70/Task/releases/latest)** | 手机装上即用：AI 图文整理、原生日历、精准闹钟、内置 DS 对话，**不连电脑也能独立使用** |
+| **Windows 电脑端（DSH 桥接）** | 仓库内一键启动助手 | 克隆/下载本仓库，双击根目录 [`电脑桥接助手.bat`](./电脑桥接助手.bat) | 可选组件：与电脑版 `dsh` 打通后，出门 4G/5G 可直接用手机指挥电脑干活并静默托盘常驻 |
+
+> 每次推送到 `main` 分支也会通过 [GitHub Actions (`Build Android APK`)](https://github.com/leike70/Task/actions/workflows/build-android-apk.yml) 自动编译最新测试版 APK 并产出为构建产物（Artifact）。
+
+---
+
 ## 系统整体架构与通信拓扑
 
 ```mermaid
@@ -146,9 +159,10 @@ flowchart TB
 
 ## 快速上手
 
-### 1. 获取 Android APK（无需本机安装 Android SDK）
-- **方式 A（推荐 · 云端自动构建）**：Fork 本仓库后，在 GitHub 仓库的 **Actions → Build Android APK** 触发构建，直接下载 Artifacts 里的 `Task-android-apk` 安装到手机即可。
-- **方式 B（本机离线构建）**：安装 Node.js 22、JDK 21 与 Android SDK 后执行：
+### 1. 获取 Android 成品软件（Task APK，无需本机安装 Android SDK）
+- **方式 A（最简单 · 直接下载成品安装包）**：打开本仓库右侧 **[Releases 页面](https://github.com/leike70/Task/releases/latest)**，直接下载 `Task-v1.0.0.apk` 传到安卓手机安装即可。
+- **方式 B（云端自动构建最新版）**：在 GitHub 仓库的 **Actions → Build Android APK** 下载最新一次构建 Artifacts 里的 `Task-android-apk`（Fork 后二次开发同样自动出包）。
+- **方式 C（本机离线源码构建）**：安装 Node.js 22、JDK 21 与 Android SDK 后执行：
   ```powershell
   npm install
   npm run build
