@@ -264,10 +264,8 @@ export function App() {
           defaultDshPermission={store.settings.preferences?.defaultDshPermission ?? 'full'}
           bridgeStatus={store.bridgeStatus}
           directTunnelActive={store.directTunnelActive}
-          quickActions={store.quickActions}
           activeDispatchesCount={activeDispatchesCount}
           isDsBusy={store.isDsBusy}
-          onRunQuickAction={(qa) => void handleRunQuickAction(qa)}
           onOpenDispatchCenter={() => setDispatchCenterOpen(true)}
           onSendDs={store.sendDsChatMessage}
           onSendDsh={store.sendDshChatMessage}

@@ -4,11 +4,8 @@ import {
   ArrowUp,
   ArrowUpRight,
   Bot,
-  CalendarClock,
   Check,
   Copy,
-  FileText,
-  FolderSearch,
   Globe,
   History,
   ImagePlus,
@@ -32,7 +29,6 @@ import type {
   DispatchPermission,
   DsPendingAction,
   IntakeAttachment,
-  QuickAction,
 } from '@shixiang/shared';
 import { compressImageFile } from '../lib/ai-intake';
 import { formatTimeClock } from '../lib/format';
@@ -47,10 +43,8 @@ interface ChatViewProps {
   defaultDshPermission: DispatchPermission;
   bridgeStatus: BridgeHeartbeat | null;
   directTunnelActive: boolean;
-  quickActions: QuickAction[];
   activeDispatchesCount: number;
   isDsBusy: boolean;
-  onRunQuickAction: (action: QuickAction) => void;
   onOpenDispatchCenter: () => void;
   onSendDs: (params: {
     text: string;
@@ -72,70 +66,6 @@ interface ChatViewProps {
   onOpenPreferences: () => void;
   onCopyNotice: (msg: string) => void;
   onExtractTextAsIntake: (text: string) => void;
-}
-
-interface StarterPrompt {
-  title: string;
-  prompt: string;
-  icon: 'globe' | 'calendar' | 'sparkles' | 'folder' | 'file';
-  tone: 'blue' | 'violet' | 'teal';
-}
-
-const DS_STARTERS: StarterPrompt[] = [
-  {
-    title: '联网查资料与网页',
-    prompt: '帮我联网搜索并总结今天的重点科技新闻，给出原文链接',
-    icon: 'globe',
-    tone: 'blue',
-  },
-  {
-    title: '智能排定今日优先级',
-    prompt: '帮我把今天和近 3 天的事项按紧迫度和耗时排个执行顺序',
-    icon: 'calendar',
-    tone: 'teal',
-  },
-  {
-    title: '一句语音/文字管事项',
-    prompt: '帮我记一个明天下午3点去图书馆自习的日程，并总结我这周的安排',
-    icon: 'sparkles',
-    tone: 'violet',
-  },
-];
-
-const DSH_STARTERS: StarterPrompt[] = [
-  {
-    title: '联网打开并核查网页',
-    prompt: '帮我打开网页核查最新通知或作业截止时间，并把结果同步回手机清单',
-    icon: 'globe',
-    tone: 'teal',
-  },
-  {
-    title: '扫描电脑最新文件',
-    prompt: '帮我检查电脑桌面和下载目录里今天的新文件并汇报摘要',
-    icon: 'folder',
-    tone: 'blue',
-  },
-  {
-    title: '起草进展简报并落盘',
-    prompt: '在电脑工作目录帮我起草一份今日任务进展简报并返回文件路径',
-    icon: 'file',
-    tone: 'violet',
-  },
-];
-
-function StarterIcon({ icon }: { icon: StarterPrompt['icon'] }) {
-  switch (icon) {
-    case 'globe':
-      return <Globe size={16} />;
-    case 'calendar':
-      return <CalendarClock size={16} />;
-    case 'folder':
-      return <FolderSearch size={16} />;
-    case 'file':
-      return <FileText size={16} />;
-    default:
-      return <Sparkles size={16} />;
-  }
 }
 
 function renderInlineMarkdown(text: string): ReactNode {
@@ -410,10 +340,8 @@ export function ChatView({
   defaultDshPermission,
   bridgeStatus,
   directTunnelActive,
-  quickActions,
   activeDispatchesCount,
   isDsBusy,
-  onRunQuickAction,
   onOpenDispatchCenter,
   onSendDs,
   onSendDsh,
@@ -643,31 +571,6 @@ export function ChatView({
           )}
           <SlidersHorizontal size={12} className="m3-chat-status-gear" />
         </button>
-
-        {/* Merged PC DSH Quick Actions Strip */}
-        {channel === 'dsh' && quickActions.length > 0 && (
-          <div className="m3-dsh-quick-rail h-scroll" aria-label="DSH 一键快捷指令">
-            {quickActions.map((qa) => (
-              <button
-                key={qa.id}
-                type="button"
-                className="m3-dsh-quick-pill"
-                onClick={() => onRunQuickAction(qa)}
-              >
-                <Zap size={12} />
-                <span>{qa.title}</span>
-              </button>
-            ))}
-            <button
-              type="button"
-              className="m3-dsh-quick-pill more"
-              onClick={onOpenDispatchCenter}
-            >
-              <span>全部指令</span>
-              <ArrowUpRight size={12} />
-            </button>
-          </div>
-        )}
       </header>
 
       {/* Editorial Messages Stream */}
@@ -688,69 +591,16 @@ export function ChatView({
             <div className="m3-welcome-copy">
               <h2 className="m3-chat-welcome-title">
                 {channel === 'ds' ? (
-                  <>
-                    你好，我是 <span className="m3-gradient-text">DeepSeek</span>
-                  </>
+                  <span className="m3-gradient-text">DeepSeek</span>
                 ) : (
-                  <>
-                    <span className="m3-gradient-text is-dsh">电脑版 DSH</span> 远程中枢
-                  </>
+                  <span className="m3-gradient-text is-dsh">电脑版 DSH</span>
                 )}
               </h2>
               <p className="m3-chat-welcome-desc">
                 {channel === 'ds'
-                  ? '查网页、理日程、拆任务一步到位；凡是修改清单或向电脑派单，都会先弹确认卡片由你点头。'
-                  : '手机直连电脑执行脚本、打开网页、整理桌面文件，进度实时回传，随时一键终止。'}
+                  ? '查资料、理日程或发图提问，涉及清单改动会先经你确认。'
+                  : '直接下达指令远程操控电脑，结果实时回传。'}
               </p>
-            </div>
-
-            <div className="m3-welcome-caps">
-              {channel === 'ds' ? (
-                <>
-                  <span className="m3-cap-chip">
-                    <Globe size={11} /> 实时联网
-                  </span>
-                  <span className="m3-cap-chip">
-                    <ShieldAlert size={11} /> 操作先审批
-                  </span>
-                  <span className="m3-cap-chip">
-                    <Sparkles size={11} /> 看图识事项
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="m3-cap-chip">
-                    <Zap size={11} /> {directTunnelActive ? '直连秒达' : '跨网联动'}
-                  </span>
-                  <span className="m3-cap-chip">
-                    <Laptop size={11} /> 本机文件/网页
-                  </span>
-                  <span className="m3-cap-chip">
-                    <Square size={10} /> 随时急停
-                  </span>
-                </>
-              )}
-            </div>
-
-            <div className="m3-starter-grid">
-              {(channel === 'ds' ? DS_STARTERS : DSH_STARTERS).map((item, idx) => (
-                <button
-                  key={item.title}
-                  type="button"
-                  className="m3-starter-card"
-                  style={{ animationDelay: `${idx * 45}ms` }}
-                  onClick={() => void handleSend(item.prompt)}
-                >
-                  <span className={`m3-starter-icon tone-${item.tone}`}>
-                    <StarterIcon icon={item.icon} />
-                  </span>
-                  <span className="m3-starter-body">
-                    <span className="m3-starter-title">{item.title}</span>
-                    <span className="m3-starter-prompt">{item.prompt}</span>
-                  </span>
-                  <ArrowUpRight size={15} className="m3-starter-arrow" />
-                </button>
-              ))}
             </div>
           </div>
         ) : (
