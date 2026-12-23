@@ -1,53 +1,153 @@
-# Task · AI 个人事项清单与电脑版 DSH 远程协同 App
+# Task · 本地优先 AI 事项清单与 Windows 电脑版 DSH 远程协同系统
 
-一款**本地优先（Local-First）**、Google Material 3 Expressive 风格的 Android 个人事项与 AI 协同软件。
-
-把零碎文字、聊天记录、微信/相册截图一股脑扔进来，由多模态 AI 自动提炼成结构化日程与待办，按系统时钟精准弹窗提醒；内置 **DeepSeek 助手** 与 **Windows 电脑版 DeepSeek Harness (`dsh`)** 双通道对话，手机出门在外（4G/5G）也能远程指挥电脑查网页、理文件、跑脚本并自动把结果回写到手机清单。
-
----
-
-## 核心特性
-
-- **极简清晰的事项首页 & 原生日历**
-  - 按**自然日**清晰分组（今天 / 近 3 天 / 未来事项 / 待办清单 / 已完成），自动高亮时间、地点与一句话摘要。
-  - 原生质感月视图日历：数字下方色块/微条指示日程、待办、逾期与完成态，点选日期即看当日议程与快速新建。
-  - 支持 Android 系统分享菜单：在微信、相册、浏览器点「分享 → Task」，直接带图/带文进入 AI 整理。
-- **系统时钟级精准提醒（Android `AlarmClock`）**
-  - 原生调用 `AlarmManager.setAlarmClock` 对齐手机系统时钟，绕过 Doze 休眠批处理，支持开机/改时区自动重排，点击通知直达对应事项详情。
-  - 设置页提供**点击即弹**与 **5 秒精准闹钟测试**，一键诊断通知与精确闹钟权限。
-- **双通道旗舰级 AI 对话（内置 DS + 电脑 DSH）**
-  - **内置 DS**：支持实时联网搜索与网页直读；凡涉及新增/修改/删除事项或给电脑派单，均通过**交互式确认执行卡片**先由你审批再执行。
-  - **电脑版 DSH**：直连免费 Cloudflare Quick Tunnel（无冷却实时交互）+ GitHub Private Gist 跨网信箱兜底，支持一键快捷指令、附件回传与**随时一键终止任务**（Windows 进程树 `taskkill /T /F` 强杀）。
-  - 完整 Markdown 渲染（标题/列表/引用/一键复制代码块）、图片灯箱预览、深浅双主题（跟随系统或手动切换）。
-- **隐私与数据安全**
-  - 所有事项、聊天记录与配置全部存在手机本地 IndexedDB，无强制云端账号，支持 JSON 一键导入/导出备份。
+> **一句话定位**：这是一个 **Android 本地优先（Local-First）个人事项管理 App + Windows 电脑版 DeepSeek Harness (`dsh`) 零服务器跨网桥接系统**（TypeScript Monorepo）。
+>
+> 它解决两个核心场景：
+> 1. **随手扔进来就能自动整理并准点提醒**：把零碎文字、微信/相册截图直接分享或发给 App，内置多模态 AI 提炼为结构化**日程（Event）**与**待办（Task）**，存入手机本地 IndexedDB，并调用 Android 原生 `AlarmManager.setAlarmClock` 按系统时钟精准弹窗提醒。
+> 2. **出门在外（4G/5G）也能用手机指挥家里 Windows 电脑干活并自动回写结果**：通过免费 **Cloudflare Quick Tunnel 直连隧道 + GitHub 私有 Gist 跨网信箱**（无需公网 IP、无需购买服务器），把手机上的对话/派单送达电脑端 `dsh` 执行（查网页、理文件、跑脚本），执行完通过结构化 JSON 协议自动把结果和新增事项同步回手机首页。
 
 ---
 
-## 项目结构
+## 系统整体架构与通信拓扑
+
+```mermaid
+flowchart TB
+    subgraph Phone["Android 手机端 · apps/mobile (React 19 + Capacitor 7 + Kotlin)"]
+        UI["首页自然日清单 / 原生月历 / 双通道 AI 对话"]
+        Share["MainActivity.kt<br/>系统分享菜单图文接收"]
+        Alarm["ExactReminderReceiver.kt<br/>AlarmManager.setAlarmClock 精准闹钟"]
+        DB[("IndexedDB<br/>shixiang_flow_db")]
+        UI <--> DB
+        Share --> UI
+        DB --> Alarm
+    end
+
+    subgraph LLM["模型 API（手机直连）"]
+        DS["DeepSeek / 任意 OpenAI 兼容接口<br/>（多模态整理 + 内置 DS 对话）"]
+    end
+
+    subgraph Relay["零服务器跨网通信层（无需公网 IP）"]
+        Tunnel["主通道：Cloudflare Quick Tunnel<br/>直连电脑本地 HTTP（零冷却、低延迟）"]
+        Gist["兜底信箱：GitHub Private Gist<br/>发布最新隧道地址 + 离线排队"]
+        OptMailbox["可选自建：apps/mailbox<br/>Cloudflare Workers / Node HTTP 信箱"]
+    end
+
+    subgraph PC["Windows 电脑端 · apps/pc-bridge (Node 22 + 系统托盘)"]
+        Bridge["poller.ts + tunnel.ts<br/>收单 / 心跳 / 取消任务"]
+        Runner["dsh-runner.ts<br/>调用 dsh --profile headless --json"]
+        DSH["本地 DeepSeek Harness (dsh)<br/>联网网页 / 读写文件 / 运行脚本"]
+        Bridge --> Runner --> DSH
+    end
+
+    UI <-->|"HTTPS 直连"| DS
+    UI <-->|"优先直连（秒达 & 急停）"| Tunnel <--> Bridge
+    UI <-->|"获取隧道地址 / 离线兜底"| Gist <--> Bridge
+    UI -.->|"仅自建模式"| OptMailbox -.-> Bridge
+```
+
+---
+
+## 五大核心实现流程（源码级拆解）
+
+### 流程 1：随手投递 & 多模态 AI 结构化入库
+1. **多入口收集**：
+   - 应用内点底部「投递事项」打开 `CaptureSheet.tsx`，支持输入文字、粘贴、选多张图片（前端 `compressImageFile` 自动压缩）。
+   - 系统级分享：Android 原生 `MainActivity.kt` 监听 `ACTION_SEND` / `ACTION_SEND_MULTIPLE`，将微信/相册/浏览器分享过来的文本和图片（缩放到 ≤1440px JPEG Base64）暂存至 `PendingShareStore`，App 启动或切回前台时通过 `WidgetBridgePlugin.consumePendingShare()` 自动拉起投递页。
+2. **结构化解析**：
+   - `ai-intake.ts` 读取 `packages/shared/src/intake-prompt.ts` 的提示词，带上手机当前活跃事项摘要与本地时间，调用用户配置的 OpenAI 兼容多模态接口（默认 `deepseek-flash`），并用 `parseIntakeResponse()` 剥离 `<think>` 思考块与 Markdown 代码围栏，提取候选事项数组 `ExtractedItemCandidate[]`。
+3. **冲突门控与落库**：
+   - `packages/shared/src/classifier.ts` 的 `reconcileCandidates()` 负责把关：
+     - **高置信度新事项**：直接自动写入 `items` 并存入本地 IndexedDB（`shixiang_flow_db`）。
+     - **时间模糊 / 疑似重复 / 修改已有事项**：不盲目覆盖，进入 `PendingReviewPanel.tsx` 待确认队列，由用户一键采纳或忽略。
+
+### 流程 2：自然日分桶、原生日历与系统时钟级精准闹钟
+1. **按自然日分桶（而非滚动 24/72 小时）**：
+   - `classifier.ts` 的 `getCalendarDayDiff()` 与 `classifyItemBucket()` 按本地日历零点计算天数差，将活跃事项精确分为：`overdue`（逾期）/ `urgent`（今天及未来 3 个自然日）/ `future`（3 天后或无日期）/ `completed`（已完成）。
+   - `HomeTimeline.tsx` 与 `CalendarView.tsx` 共用同一份 `items` 状态，日历数字下方的蓝/橙/红/绿色块实时反映当日日程、待办、逾期与完成态。
+2. **Android 原生系统时钟精准提醒**：
+   - 每次 `items` 或通知配置变化时，`useAppStore.ts` 调用 `native-bridge.ts` 的 `rescheduleLocalReminders()`，按用户设置的提前量（默认 1 天 / 1 小时 / 15 分钟 / 准点）计算精确触发时间戳，通过 `WidgetBridgePlugin.syncExactReminders()` 交给原生层。
+   - `ExactReminderReceiver.kt` 持久化提醒列表到 `SharedPreferences`，并使用 Android 最高优先级的 `AlarmManager.setAlarmClock()` 对齐手机系统时间排程（绕过 Doze 省电批处理），同时监听 `BOOT_COMPLETED` / `TIME_SET` / `TIMEZONE_CHANGED` 自动重排。
+   - 通知触发时弹出 `PRIORITY_MAX` + `CATEGORY_ALARM` 横幅，点击通知通过 `PendingShareStore.pendingNotificationItemId` 直达对应事项详情页。
+   - 设置页提供「立即弹出通知」与「5 秒精准闹钟测试」（对齐 Android `AlarmManager` 5 秒最低触发下限）及系统通知/精确闹钟权限一键诊断与跳转。
+
+### 流程 3：内置 DS 对话 + 工具调用与人工审批闭环
+1. **双通道设计**：`ChatView.tsx` 顶部切换「内置 DS」与「电脑 DSH」，支持完整 Markdown 渲染（标题、列表、引用、一键复制代码块）、聊天图片灯箱预览、自适应多行输入与 IME 防误触回车。
+2. **内置 DS 的分级权限工具循环（`ai-chat.ts`）**：
+   - **只读工具自动执行**：`web_search`（DuckDuckGo 实时联网搜索）、`open_webpage`（通过 Jina Reader / 直连读取网页正文）自动执行并返回结果摘要胶囊。
+   - **写操作与派单强制人工确认（Human-in-the-Loop）**：当 DS 调用 `create_item`、`update_item`、`delete_item` 或 `dispatch_to_pc_dsh` 时，代码**绝不直接落库或发单**，而是生成 `DsPendingAction` 确认卡片附在回复气泡底部，直到用户点击「确认执行」才通过 `useAppStore.approveDsAction()` 真正执行。
+   - **随时终止**：内置 DS 通过 `AbortController` 立即中断 HTTP 请求；电脑 DSH 则走取消接口终止远端进程。
+
+### 流程 4：手机 ↔ Windows 电脑版 DSH 跨网零服务器协同（核心机制）
+整套远程联动完全不依赖 ToDesk 或付费服务器，核心都在 `apps/pc-bridge`：
+
+1. **双通道通信（直连优先 + 私有 Gist 兜底）**：
+   - **主通道（直连无冷却）**：`tunnel.ts` 在电脑本地启动一个轻量 HTTP 服务（鉴权用随机 `token`），并自动调用 `cloudflared tunnel --url http://127.0.0.1:<port>` 拉起免费 **Cloudflare Quick Tunnel** 获取公网 HTTPS 地址，将该地址写入心跳数据。手机端发现心跳里有活跃 `directTunnelUrl` 后，**发消息、拉进度、终止任务全部直连电脑本地 HTTP**，零 GitHub API 限流、零冷却延迟。
+   - **兜底信箱（免服务器跨网）**：`poller.ts` 支持 `gist`（GitHub 私有 Gist）和 `http`（本地/自建 `apps/mailbox`）两种模式。Gist 模式下自动限频（轮询 ≥10s、心跳 ≥10min）以防触发 GitHub API 限流，主要负责**首次发现隧道地址**以及**电脑离线时排队暂存任务**。
+2. **电脑端调用本地 `dsh` 执行（`dsh-runner.ts`）**：
+   - 收到派单后，先将手机传来的附件图片解码落盘到 `~/.shixiang-bridge/attachments/`。
+   - 拼接 `packages/shared/src/dsh-protocol.ts` 的执行提示词（包含当前事项列表、附件路径、权限说明及结构化回写要求）。
+   - 子进程调用 `dsh.cmd --profile headless --json --patch dsh-bridge.patch.yml`（启用本地凭据与网页抓取能力，支持 `--resume <sessionId>` 多轮上下文续聊）。
+   - **可靠急停**：手机点击「终止任务」→ 调 `POST /api/dispatches/:id/cancel` → `AbortSignal` 触发 Windows `taskkill /PID <pid> /T /F` 整棵进程树强杀，并锁定状态防止旧输出覆盖 `cancelled`。
+3. **结构化回写手机首页（`dsh-protocol.ts`）**：
+   - 提示词要求 `dsh` 在回复末尾附带 ```` ```shixiang-result-json ```` 代码块（包含 `summary`、`artifacts` 电脑文件路径、`extractedChanges` 新增/更新事项）。
+   - `parseDshExecutionResult()` 解析该 JSON 并写回派单结果；手机端拉取到完成状态后，自动将 `extractedChanges` 走 `reconcileCandidates()` 合并进首页事项列表，并把 `artifacts` 渲染为可一键复制路径的卡片。
+4. **直连防代理干扰 & 静默驻留**：
+   - `apps/pc-bridge/src/index.ts` 启动时默认清除进程级 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`（可用 `BRIDGE_USE_PROXY=1` 覆写），配合根目录 `电脑桥接助手.bat` 与 `tray.ts`（PowerShell WinForms 系统托盘绿点）及 `install-startup.ps1`（生成 UTF-16 LE `TaskDshBridge.vbs` 写入 Windows Startup 目录）实现开机无黑框静默常驻。
+
+### 流程 5：Android 原生构建、返回手势与升级保数据约束
+- **自动化原生注入（`apps/mobile/scripts/sync-android-native.mjs`）**：
+  - `apps/mobile/android/` 不入 Git 仓库；无论是本地还是 GitHub Actions，执行 `npx cap add android && npx cap sync android && node scripts/sync-android-native.mjs` 即可自动完成：复制 Kotlin 源码、替换谷歌简约风自适应矢量/多分辨率图标、同步桌面应用名 `Task`、启用 Kotlin 2.0 + JDK 21、注入系统分享 `intent-filter` 与 `ExactReminderReceiver` 权限。
+- **原生返回手势**：`App.tsx` 监听 `@capacitor/app` 的 `backButton` 事件——逐层关闭弹窗/详情页 → 切回首页 → 首页 2 秒内双划返回调用 `CapApp.exitApp()` 退出。
+- **升级保数据硬约束**：任何二次开发请**保持 `applicationId = "com.shixiang.flow"`、签名 keystore 与 IndexedDB 库名 `shixiang_flow_db` 不变**，即可覆盖安装新版 APK 而不丢失手机内既有事项与聊天记录。
+
+---
+
+## 目录结构与核心文件索引
 
 ```text
-├── packages/shared       # 共享领域模型（Item/Intake/PendingReview/Dispatch/Chat）、分桶算法与 AI 协议
-├── apps/mobile           # React 19 + Vite 6 + Capacitor 7 Android App（含 Kotlin 分享/精准闹钟原生插件）
-├── apps/pc-bridge        # Windows 电脑版 DSH 桥接守护进程（直连隧道 + Gist/HTTP 轮询 + 托盘图标 + 开机自启）
-├── apps/mailbox          # 【可选】自建 HTTP 中转信箱服务端（支持 Cloudflare Workers / Node / 云函数）
-├── 电脑桥接助手.bat        # Windows 一体化脚本（启动直连桥接 / 查看手机配对码 / 安装开机自启）
-└── .github/workflows     # GitHub Actions 云端自动构建 Android APK
+├── packages/shared/src/
+│   ├── types.ts                # 全仓领域模型（Item / Intake / PendingReview / DispatchRecord / ChatMessage / DsPendingAction）
+│   ├── classifier.ts           # 自然日分桶（classifyItemBucket）与候选事项去重/冲突门控（reconcileCandidates）
+│   ├── intake-prompt.ts        # 多模态 AI 整理提示词与 JSON 容错解析器
+│   └── dsh-protocol.ts         # 电脑版 DSH 执行提示词构造与 shixiang-result-json 回写解析协议
+├── apps/mobile/
+│   ├── src/App.tsx             # 3-Tab 主框架（事项/日历/AI对话）、全局弹窗与 Android 双划返回退出
+│   ├── src/store/useAppStore.ts# 全量状态机、IndexedDB 持久化、派单轮询、DS 审批执行与取消逻辑
+│   ├── src/lib/ai-intake.ts    # 多模态图文压缩与 OpenAI 兼容整理请求
+│   ├── src/lib/ai-chat.ts      # 内置 DS 多轮工具调用引擎（联网/读网页自动跑，改清单/派单生成审批卡片）
+│   ├── src/lib/mailbox.ts      # 手机端跨网客户端（直连隧道优先 → GitHub Gist / HTTP Mailbox 兜底）
+│   ├── src/lib/native-bridge.ts# Capacitor 原生桥接封装（精准闹钟同步、系统时钟、系统分享、震动反馈）
+│   ├── src/components/         # Header / HomeTimeline / CalendarView / ChatView / CaptureSheet / ItemDetailSheet / SettingsSheet / DispatchCenterSheet
+│   ├── android-native/         # Kotlin 原生插件（MainActivity / WidgetBridgePlugin / ExactReminderReceiver）与谷歌风矢量/PNG 图标
+│   └── scripts/sync-android-native.mjs  # Capacitor Android 工程自动注入脚本
+├── apps/pc-bridge/
+│   ├── src/index.ts            # CLI 入口（start / setup-gist / pair）与默认去代理直连初始化
+│   ├── src/config.ts           # ~/.shixiang-bridge/config.json 配置与日志管理
+│   ├── src/tunnel.ts           # 本地鉴权 HTTP 服务 + Cloudflare Quick Tunnel 自动托管
+│   ├── src/poller.ts           # Gist / HTTP 信箱轮询、心跳上报与取消状态同步
+│   ├── src/dsh-runner.ts       # 本地 dsh --profile headless --json 调用与 Windows 进程树强杀
+│   ├── src/tray.ts             # Windows 右下角轻量托盘状态图标
+│   ├── dsh-bridge.patch.yml    # DSH headless profile 补丁（启用凭据服务与网页抓取）
+│   └── scripts/install-startup.ps1  # Windows 开机静默自启安装/卸载脚本（Unicode VBS + 直连）
+├── apps/mailbox/               # 【可选】自建 HTTP 中转信箱（Cloudflare Workers / Node / 云函数）
+│   ├── src/core.ts             # 统一 REST 逻辑（派单/认领/更新/取消/心跳，含防过期覆盖锁）
+│   ├── src/worker.ts           # Cloudflare Workers KV 适配器
+│   └── src/node-server.ts      # 独立 Node.js JSON 文件存储服务
+├── 电脑桥接助手.bat             # Windows 一体化启动脚本（[1] 直连启动 / [2] 看配对码 / [3] 开机自启）
+└── .github/workflows/build-android-apk.yml  # GitHub Actions 云端自动构建 Android APK
 ```
 
 ### 关于 `apps/mailbox`（可选自建中转服务端）
 **绝大多数个人用户不需要部署 `apps/mailbox`。**
-
-电脑桥接（`apps/pc-bridge`）默认支持**零服务器免费方案**：
-1. 手机和电脑在跨网（4G/5G）环境下，通过你自己的 **GitHub 私有 Gist** 做信箱索引，并由桥接自动拉起免费 **Cloudflare Quick Tunnel** 建立直连通道（聊天、派单、终止任务均无冷却秒达）。
-2. 只有在你**不想依赖 GitHub Gist**，或者希望把中转信箱部署到**自己的域名 / Cloudflare Workers / 国内云服务器（阿里云 FC、腾讯云 SCF、VPS）** 时，才需要用到 `apps/mailbox`。
+- 默认推荐**零服务器免费方案**：在电脑端运行一次 `node apps/pc-bridge/src/index.ts setup-gist` 创建私有 Gist，启动桥接后会自动叠加免费 Cloudflare Quick Tunnel 实现 4G/5G 实时直连。
+- 只有在你**不想用 GitHub Gist**，或希望把中转信箱部署到**自有域名 / Cloudflare Workers / 国内云服务器（阿里云 FC、腾讯云 SCF、VPS）** 时，才需要部署 `apps/mailbox`。
 
 ---
 
 ## 快速上手
 
 ### 1. 获取 Android APK（无需本机安装 Android SDK）
-- **方式 A（推荐 · 云端自动构建）**：Fork 本仓库后，在 GitHub 仓库的 **Actions → Build Android APK** 页面触发构建，完成后直接下载 Artifacts 里的 `Task-android-apk` 安装到 Android 手机即可。
+- **方式 A（推荐 · 云端自动构建）**：Fork 本仓库后，在 GitHub 仓库的 **Actions → Build Android APK** 触发构建，直接下载 Artifacts 里的 `Task-android-apk` 安装到手机即可。
 - **方式 B（本机离线构建）**：安装 Node.js 22、JDK 21 与 Android SDK 后执行：
   ```powershell
   npm install
@@ -62,15 +162,20 @@
 
 ### 2. 手机端基础配置
 1. 打开 **Task** → 右上角 **设置** → **内置模型 API**：填入 DeepSeek（或任意 OpenAI 兼容接口）的 Base URL、API Key 与模型名（默认 `deepseek-flash`）。
-2. 进入 **设置 → 通知与精准提醒**：点「立即弹出通知」与「5 秒精准闹钟测试」，并按提示放行系统的横幅通知与精确闹钟权限。
+2. 进入 **设置 → 通知与精准提醒**：点「立即弹出通知」与「5 秒精准闹钟测试」，并按提示开启系统的横幅通知与精确闹钟权限。
 
 ### 3. 连接 Windows 电脑版 DSH（可选，出门 4G/5G 遥控电脑）
-确保电脑已安装 Node.js 22+ 与 `DeepSeek Harness (dsh)`，并在项目根目录双击运行 **`电脑桥接助手.bat`**：
-1. 选择 **`[1]` 启动电脑 DSH 桥接**：程序以直连免代理模式运行，右下角托盘出现状态绿点，自动在 `~/.shixiang-bridge/config.json` 生成配置（也可配置 GitHub Gist 实现零服务器跨网连接）。
-2. 选择 **`[2]` 查看手机配对码**：复制输出的配对 JSON，在手机 **Task → 设置 → 电脑版 DSH 连接** 粘贴导入即可。
-3. 如需开机后台常驻（无黑框窗口），选择 **`[3]` 注册 Windows 开机静默自启**。
+确保电脑已安装 Node.js 22+ 与 `DeepSeek Harness (dsh)`：
+1. **首次初始化免费跨网 Gist 信箱（推荐）**：登录 `gh auth login` 后在根目录运行：
+   ```powershell
+   node apps/pc-bridge/src/index.ts setup-gist
+   ```
+2. **双击根目录 `电脑桥接助手.bat`**：
+   - 按 **`1`** 启动电脑 DSH 桥接（直连免代理模式，右下角托盘出现绿点）；
+   - 按 **`2`** 查看手机配对码 JSON，复制到手机 **Task → 设置 → 电脑版 DSH 连接** 粘贴导入；
+   - 按 **`3`** 注册 Windows 开机静默自启（托盘常驻、无黑框）。
 
-> **代理软件提示（如 Clash Verge / TUN 模式）**：`电脑桥接助手.bat` 启动桥接时已自动清空进程级代理环境变量；若开启了系统级 TUN 接管，建议将 `dsh` / `cloudflared` / `api.deepseek.com` 加入 `DIRECT` 直连规则，避免隧道或接口波动。
+> **代理软件提示（如 Clash Verge / TUN 模式）**：桥接启动时已自动清空进程级代理环境变量；若开启了系统级 TUN 接管，建议将 `dsh`、`cloudflared`、`api.deepseek.com` 加入 `DIRECT` 直连规则，避免隧道或接口波动。
 
 ### 4. 可选：自建 `apps/mailbox` HTTP 中转信箱
 - **Cloudflare Workers 免费层**：
@@ -91,7 +196,7 @@
 npm install
 npm run build       # 全仓编译（shared / mobile / mailbox / pc-bridge）
 npm run typecheck   # 全仓 TypeScript 严格类型检查
-npm test            # 运行 shared 与 mailbox 单元测试
+npm test            # 运行 shared (5项) 与 mailbox (2项) 单元测试
 ```
 
 ## License
