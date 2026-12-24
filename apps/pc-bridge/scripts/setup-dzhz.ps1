@@ -19,9 +19,6 @@ if (-not (Test-Path (Join-Path $dzhzDir 'gradlew.bat'))) {
   Write-Host "[1/3] 已检测到本地 dzhz 目录：$dzhzDir"
 }
 
-Write-Host "[2/3] 正在启动 dzhz :server (127.0.0.1:$Port)..."
-Write-Host "      首次编译需要 1-3 分钟，请稍候；启动后可在手机 Task「设置 → 校园教务」中直接登录。"
-
 $jdkHome = ""
 $jdkSearchRoots = @(
   (Join-Path $env:LOCALAPPDATA 'Android\jdk21'),
@@ -45,14 +42,84 @@ foreach ($root in $jdkSearchRoots) {
   }
 }
 
-$javaPrefix = if ($jdkHome) { "set `"JAVA_HOME=$jdkHome`" & set `"PATH=$jdkHome\bin;%PATH%`" & " } else { "" }
-$cmdArgs = "/k chcp 65001 >nul & cd /d `"$dzhzDir`" & ${javaPrefix}set HTTP_PROXY=& set HTTPS_PROXY=& set ALL_PROXY=& gradlew.bat :server:run --args=`"--host 127.0.0.1 --port $Port`""
-Start-Process cmd.exe -ArgumentList $cmdArgs
+$distLib = Join-Path $dzhzDir 'server\build\install\server\lib'
+$distMarker = Join-Path $distLib 'server.jar'
+$mirrorInit = Join-Path $bridgeHome 'dzhz-mirror.init.gradle.kts'
+
+if (-not (Test-Path $distMarker)) {
+  Write-Host "[2/3] 首次编译 dzhz :server（已启用阿里云国内镜像加速，完成后秒启）..."
+  $initScript = @'
+settingsEvaluated {
+    pluginManagement {
+        repositories {
+            val aliPlugin = maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+            val aliGoogle = maven { url = uri("https://maven.aliyun.com/repository/google") }
+            val aliPublic = maven { url = uri("https://maven.aliyun.com/repository/public") }
+            remove(aliPlugin); remove(aliGoogle); remove(aliPublic)
+            addFirst(aliPublic); addFirst(aliGoogle); addFirst(aliPlugin)
+        }
+    }
+    dependencyResolutionManagement {
+        repositories {
+            val aliGoogle = maven { url = uri("https://maven.aliyun.com/repository/google") }
+            val aliPublic = maven { url = uri("https://maven.aliyun.com/repository/public") }
+            remove(aliGoogle); remove(aliPublic)
+            addFirst(aliPublic); addFirst(aliGoogle)
+        }
+    }
+}
+'@
+  [System.IO.File]::WriteAllText($mirrorInit, $initScript, (New-Object System.Text.UTF8Encoding($false)))
+
+  # Read system proxy for Gradle downloads ONLY (if user runs Clash Verge etc.)
+  $proxyArgs = ""
+  try {
+    $inet = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
+    if ($inet -and $inet.ProxyEnable -eq 1 -and $inet.ProxyServer -match '^(?:http://)?([^:;]+):(\d+)$') {
+      $pHost = $Matches[1]
+      $pPort = $Matches[2]
+      $proxyArgs = "-Dhttp.proxyHost=$pHost -Dhttp.proxyPort=$pPort -Dhttps.proxyHost=$pHost -Dhttps.proxyPort=$pPort"
+      Write-Host "      检测到本机代理 ${pHost}:${pPort}，编译期将自动加速海外依赖下载（运行期自动直连校园网）"
+    }
+  } catch {}
+
+  Push-Location $dzhzDir
+  try {
+    if ($jdkHome) {
+      $env:JAVA_HOME = $jdkHome
+      $env:PATH = "$jdkHome\bin;$env:PATH"
+    }
+    $gradleCmd = "gradlew.bat :server:installDist --init-script `"$mirrorInit`" --no-daemon $proxyArgs"
+    cmd.exe /c $gradleCmd
+    if ($LASTEXITCODE -ne 0) {
+      throw "Gradle 编译 :server:installDist 失败 (exit=$LASTEXITCODE)"
+    }
+  } finally {
+    Pop-Location
+  }
+} else {
+  Write-Host "[2/3] 检测到已编译好的 dzhz :server，直接秒启 (127.0.0.1:$Port)..."
+}
+
+$javaExe = if ($jdkHome) { Join-Path $jdkHome 'bin\java.exe' } else { 'java.exe' }
+$dzhzLog = Join-Path $bridgeHome 'dzhz-server.log'
+Remove-Item -Force -ErrorAction SilentlyContinue $dzhzLog
+$runnerScript = Join-Path $bridgeHome 'run-dzhz.ps1'
+$runnerCode = @"
+`$env:HTTP_PROXY = ''
+`$env:HTTPS_PROXY = ''
+`$env:ALL_PROXY = ''
+`$env:NO_PROXY = '*'
+Set-Location '$dzhzDir'
+& '$javaExe' -cp '$distLib\*' com.xjtu.toolbox.server.MainKt --host 127.0.0.1 --port $Port 2>&1 | Tee-Object -FilePath '$dzhzLog'
+"@
+[System.IO.File]::WriteAllText($runnerScript, $runnerCode, (New-Object System.Text.UTF8Encoding($true)))
+Start-Process powershell.exe -ArgumentList @('-NoExit', '-ExecutionPolicy', 'Bypass', '-File', $runnerScript)
 
 Write-Host "[3/3] 正在等待本地服务响应并自动同步访问令牌..."
 $ready = $false
-for ($i = 0; $i -lt 90; $i++) {
-  Start-Sleep -Seconds 2
+for ($i = 0; $i -lt 45; $i++) {
+  Start-Sleep -Seconds 1
   try {
     $res = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/api/status" -TimeoutSec 2 -UseBasicParsing
     if ($res.StatusCode -eq 200) {
@@ -65,22 +132,10 @@ for ($i = 0; $i -lt 90; $i++) {
 }
 
 $foundToken = ""
-$candidates = @(
-  (Join-Path $env:APPDATA 'xjtu-toolbox\serve.properties'),
-  (Join-Path $env:APPDATA 'XJTUToolbox\serve.properties'),
-  (Join-Path $env:APPDATA 'dzhz\serve.properties'),
-  (Join-Path $env:LOCALAPPDATA 'xjtu-toolbox\serve.properties'),
-  (Join-Path $env:LOCALAPPDATA 'dzhz\serve.properties'),
-  (Join-Path $HOME '.xjtu-toolbox\serve.properties'),
-  (Join-Path $HOME '.dzhz\serve.properties')
-)
-foreach ($p in $candidates) {
-  if (Test-Path $p) {
-    $raw = Get-Content $p -Raw -Encoding UTF8
-    if ($raw -match '(?m)^\s*access_token\s*=\s*(.+)\s*$') {
-      $foundToken = ($Matches[1].Trim() -replace '\\([:=])', '$1')
-      break
-    }
+if (Test-Path $dzhzLog) {
+  $logRaw = Get-Content $dzhzLog -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+  if ($logRaw -match '(?m)\s+([A-Za-z0-9_-]{43})\s*$') {
+    $foundToken = $Matches[1].Trim()
   }
 }
 

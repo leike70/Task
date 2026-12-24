@@ -29,7 +29,9 @@ function readTokenFromServeProperties(filePath: string): string | null {
     const raw = fs.readFileSync(filePath, 'utf8');
     const match = raw.match(/^\s*access_token\s*=\s*(.+)\s*$/m);
     if (match?.[1]) {
-      return match[1].trim().replace(/\\([:=])/g, '$1');
+      const val = match[1].trim().replace(/\\([:=])/g, '$1');
+      // Skip DPAPI/AES encrypted blobs stored by secureKeyValueStore (plaintext token is 43 chars Base64URL)
+      if (/^[A-Za-z0-9_-]{32,80}$/.test(val)) return val;
     }
   } catch {
     // ignore
@@ -39,9 +41,23 @@ function readTokenFromServeProperties(filePath: string): string | null {
 
 function autoDiscoverServeToken(): string {
   const home = os.homedir();
+  const dzhzLog = path.join(home, '.shixiang-bridge', 'dzhz-server.log');
+  try {
+    if (fs.existsSync(dzhzLog)) {
+      const raw = fs.readFileSync(dzhzLog, 'utf8');
+      const m = raw.match(/\s+([A-Za-z0-9_-]{43})\s*$/m);
+      if (m?.[1]) return m[1].trim();
+    }
+  } catch {
+    // ignore
+  }
   const appData = process.env.APPDATA ?? path.join(home, 'AppData', 'Roaming');
   const localAppData = process.env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local');
   const candidates = [
+    path.join(home, '.shixiang-bridge', 'dzhz-token.txt'),
+    path.join(home, '.local', 'share', 'xjtu-dzhz', 'serve.properties'),
+    path.join(home, '.local', 'share', 'xjtu-toolbox', 'serve.properties'),
+    path.join(appData, 'xjtu-dzhz', 'serve.properties'),
     path.join(appData, 'xjtu-toolbox', 'serve.properties'),
     path.join(appData, 'XJTUToolbox', 'serve.properties'),
     path.join(appData, 'dzhz', 'serve.properties'),
@@ -50,7 +66,6 @@ function autoDiscoverServeToken(): string {
     path.join(home, '.xjtu-toolbox', 'serve.properties'),
     path.join(home, '.dzhz', 'serve.properties'),
     path.join(home, '.config', 'xjtu-toolbox', 'serve.properties'),
-    path.join(home, '.shixiang-bridge', 'dzhz-token.txt'),
   ];
   for (const p of candidates) {
     if (p.endsWith('.txt')) {
