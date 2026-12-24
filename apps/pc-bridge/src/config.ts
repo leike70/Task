@@ -18,6 +18,10 @@ export interface BridgeConfig {
   fullPermissionMode: string;
   workspaceDir: string;
   enableTray: boolean;
+  dzhz?: {
+    baseUrl: string;
+    accessToken: string;
+  };
 }
 
 export const BRIDGE_HOME = path.join(os.homedir(), '.shixiang-bridge');
@@ -56,6 +60,10 @@ export function loadOrCreateConfig(): BridgeConfig {
     fullPermissionMode: process.env.DSH_FULL_MODE ?? 'danger-full-access',
     workspaceDir: process.env.BRIDGE_WORKSPACE_DIR ?? path.join(BRIDGE_HOME, 'work'),
     enableTray: process.env.BRIDGE_NO_TRAY !== '1' && process.platform === 'win32',
+    dzhz: {
+      baseUrl: process.env.DZHZ_BASE_URL ?? 'http://127.0.0.1:8123',
+      accessToken: process.env.DZHZ_ACCESS_TOKEN ?? '',
+    },
   };
 
   if (!fs.existsSync(CONFIG_PATH)) {
@@ -80,6 +88,18 @@ export function loadOrCreateConfig(): BridgeConfig {
       githubToken: process.env.MAILBOX_GITHUB_TOKEN ?? existing.githubToken ?? defaults.githubToken,
       deepseekApiKey:
         process.env.DEEPSEEK_API_KEY ?? existing.deepseekApiKey ?? defaults.deepseekApiKey,
+      dzhz: {
+        baseUrl:
+          process.env.DZHZ_BASE_URL ??
+          existing.dzhz?.baseUrl ??
+          defaults.dzhz?.baseUrl ??
+          'http://127.0.0.1:8123',
+        accessToken:
+          process.env.DZHZ_ACCESS_TOKEN ??
+          existing.dzhz?.accessToken ??
+          defaults.dzhz?.accessToken ??
+          '',
+      },
     });
     fs.mkdirSync(merged.workspaceDir, { recursive: true });
     return merged;

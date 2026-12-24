@@ -8,8 +8,18 @@ import {
   type DispatchRecord,
   type MailboxDispatchCreateInput,
   type MailboxDispatchUpdateInput,
+  type SchoolQueryKind,
 } from '@shixiang/shared';
 import { BRIDGE_HOME, appendLog } from './config.ts';
+import {
+  fetchSchoolSync,
+  getSchoolMfa,
+  getSchoolStatus,
+  loginSchool,
+  logoutSchool,
+  querySchoolInfo,
+  submitSchoolMfa,
+} from './dzhz.ts';
 
 export interface DirectTunnelHandle {
   readonly publicUrl: string;
@@ -252,6 +262,59 @@ export async function tryStartFreeDirectTunnel(
         }
         onCancelDispatch?.(id);
         writeJson(res, 200, { ok: true, cancelledId: id });
+        return;
+      }
+
+      // ── School (dzhz :server) read/auth proxy routes over existing direct tunnel ──
+      if (req.method === 'GET' && pathname === '/api/school/status') {
+        writeJson(res, 200, await getSchoolStatus());
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/school/login') {
+        const body = (await readJsonBody(req)) as { username?: string; password?: string };
+        if (!body?.username?.trim() || !body?.password) {
+          writeJson(res, 400, { ok: false, message: '请提供学号与密码' });
+          return;
+        }
+        writeJson(res, 200, await loginSchool(body.username, body.password));
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/school/logout') {
+        writeJson(res, 200, await logoutSchool());
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/school/mfa') {
+        writeJson(res, 200, await getSchoolMfa());
+        return;
+      }
+
+      if (req.method === 'POST' && pathname === '/api/school/mfa') {
+        const body = (await readJsonBody(req)) as { code?: string; cancel?: boolean };
+        writeJson(res, 200, await submitSchoolMfa(body ?? {}));
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/school/sync') {
+        writeJson(res, 200, await fetchSchoolSync());
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/school/query') {
+        const kindParam = (url.searchParams.get('kind') ?? 'homework') as SchoolQueryKind;
+        const allowed: SchoolQueryKind[] = [
+          'schedule',
+          'exams',
+          'homework',
+          'grades',
+          'notices',
+          'emptyrooms',
+        ];
+        const kind: SchoolQueryKind = allowed.includes(kindParam) ? kindParam : 'homework';
+        const q = url.searchParams.get('q') ?? '';
+        writeJson(res, 200, await querySchoolInfo(kind, q));
         return;
       }
 

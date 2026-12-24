@@ -9,11 +9,20 @@ echo ==================================================
 echo   [1] 启动电脑 DSH 桥接 (直连免代理模式)
 echo   [2] 查看手机配对码 (JSON)
 echo   [3] 注册 Windows 开机静默自启 (托盘常驻)
+echo   [4] 启动/配置岱宗盒子校园接口 (dzhz :server)
 echo   [0] 退出
 echo ==================================================
-choice /c 1230 /n /m "请直接按键盘 [1 / 2 / 3 / 0]: "
+choice /c 12340 /n /m "请直接按键盘 [1 / 2 / 3 / 4 / 0]: "
 
-if errorlevel 4 exit /b 0
+if errorlevel 5 exit /b 0
+
+if errorlevel 4 (
+    echo.
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0apps\pc-bridge\scripts\setup-dzhz.ps1"
+    echo.
+    pause
+    exit /b 0
+)
 
 if errorlevel 3 (
     echo.

@@ -1,6 +1,6 @@
 export type ItemKind = 'task' | 'event';
 export type ItemStatus = 'active' | 'done' | 'archived';
-export type ItemSource = 'intake_api' | 'intake_dsh' | 'dsh_dispatch' | 'manual';
+export type ItemSource = 'intake_api' | 'intake_dsh' | 'dsh_dispatch' | 'school_dzhz' | 'manual';
 export type HomeBucket = 'urgent' | 'future' | 'unscheduled' | 'completed';
 
 export interface Item {
@@ -21,6 +21,8 @@ export interface Item {
   source: ItemSource;
   sourceIntakeId?: string;
   sourceDispatchId?: string;
+  /** Stable external key for idempotent third-party sync (e.g. dzhz exam/homework) */
+  externalId?: string;
   dshSessionId?: string;
   createdAt: string;
   updatedAt: string;
@@ -223,6 +225,67 @@ export interface MailboxDispatchUpdateInput {
   error?: string;
 }
 
+export interface UserProfile {
+  name: string;
+  studentId: string;
+  extraInfo: string;
+}
+
+export interface SchoolSyncSettings {
+  enabled: boolean;
+  syncExams: boolean;
+  syncHomework: boolean;
+  autoSyncOnOpen: boolean;
+  lastSyncedAt?: string;
+  lastSyncSummary?: string;
+}
+
+export type SchoolQueryKind =
+  | 'schedule'
+  | 'exams'
+  | 'homework'
+  | 'grades'
+  | 'notices'
+  | 'emptyrooms';
+
+export interface SchoolStatusSnapshot {
+  bridgeReachable: boolean;
+  dzhzRunning: boolean;
+  authenticated: boolean;
+  mfaPending: boolean;
+  mfaSiteName?: string | null;
+  mfaAttemptsLeft?: number | null;
+  baseUrl?: string;
+  message?: string;
+}
+
+export interface SchoolExamEntry {
+  courseName: string;
+  courseCode: string;
+  examDate: string;
+  examTime: string;
+  location: string;
+  seatNumber: string;
+}
+
+export interface SchoolHomeworkEntry {
+  courseId: number;
+  courseName: string;
+  activityId: number;
+  title: string;
+  deadline: string;
+  submitted: boolean;
+  exam: boolean;
+}
+
+export interface SchoolSyncPayload {
+  syncedAt: string;
+  term?: string;
+  exams: SchoolExamEntry[];
+  homework: SchoolHomeworkEntry[];
+  warnings?: string[];
+}
+
 export interface AppSettings {
   theme: 'system' | 'light' | 'dark';
   api: {
@@ -243,6 +306,8 @@ export interface AppSettings {
     enabled: boolean;
     leadMinutesBefore: number[];
   };
+  userProfile?: UserProfile;
+  school?: SchoolSyncSettings;
   preferences?: {
     chatIncludeTaskContext: boolean;
     defaultDshPermission: DispatchPermission;

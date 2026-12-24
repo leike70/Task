@@ -10,6 +10,8 @@ import {
 import { extractItemHighlights, formatItemTimeDisplay } from './format';
 
 export interface SharedIntentPayload {
+  target?: 'capture' | 'ds_chat';
+  fileName?: string;
   text?: string;
   images?: Array<{ name: string; mimeType: string; dataUrl: string }>;
 }

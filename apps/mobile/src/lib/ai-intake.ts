@@ -5,6 +5,7 @@ import {
   type ExtractedItemCandidate,
   type IntakeAttachment,
   type Item,
+  type UserProfile,
 } from '@shixiang/shared';
 
 type ContentPart =
@@ -20,14 +21,24 @@ export async function analyzeIntakeWithApi(params: {
   attachments: IntakeAttachment[];
   existingItems: Item[];
   apiConfig: AppSettings['api'];
+  userProfile?: UserProfile;
 }): Promise<ExtractedItemCandidate[]> {
-  const { rawText, attachments, existingItems, apiConfig } = params;
+  const { rawText, attachments, existingItems, apiConfig, userProfile } = params;
   if (!apiConfig.apiKey.trim()) {
     throw new Error('请先在右上角「设置」中填入 API Key（如 DeepSeek V4.1 Flash），或切换到电脑版 DSH 整理');
   }
 
   const endpoint = `${apiConfig.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-  const systemPrompt = buildIntakeSystemPrompt(new Date(), existingItems);
+  const profileLines = [
+    userProfile?.name?.trim() ? `姓名：${userProfile.name.trim()}` : '',
+    userProfile?.studentId?.trim() ? `学号：${userProfile.studentId.trim()}` : '',
+    userProfile?.extraInfo?.trim() ? `其他信息：${userProfile.extraInfo.trim()}` : '',
+  ].filter(Boolean);
+  const profileSection =
+    profileLines.length > 0
+      ? `\n\n用户个人档案（遇到名单、排班、分组、考试/答辩安排时，请优先结合以下信息筛选与用户本人相关的条目）：\n${profileLines.join('\n')}`
+      : '';
+  const systemPrompt = `${buildIntakeSystemPrompt(new Date(), existingItems)}${profileSection}`;
 
   const userParts: ContentPart[] = [];
   if (rawText.trim()) {

@@ -75,6 +75,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
     enabled: true,
     leadMinutesBefore: [1440, 60, 15, 0],
   },
+  userProfile: {
+    name: '',
+    studentId: '',
+    extraInfo: '',
+  },
+  school: {
+    enabled: false,
+    syncExams: true,
+    syncHomework: true,
+    autoSyncOnOpen: true,
+  },
   preferences: {
     chatIncludeTaskContext: true,
     defaultDshPermission: 'full',
@@ -140,6 +151,20 @@ export async function loadPersistedState(): Promise<PersistedState> {
         api: { ...DEFAULT_SETTINGS.api, ...raw.settings?.api },
         mailbox: { ...DEFAULT_SETTINGS.mailbox, ...raw.settings?.mailbox },
         notifications: { ...DEFAULT_SETTINGS.notifications, ...raw.settings?.notifications },
+        userProfile: {
+          name: raw.settings?.userProfile?.name ?? '',
+          studentId: raw.settings?.userProfile?.studentId ?? '',
+          extraInfo: raw.settings?.userProfile?.extraInfo ?? '',
+        },
+        school: {
+          enabled: raw.settings?.school?.enabled ?? DEFAULT_SETTINGS.school!.enabled,
+          syncExams: raw.settings?.school?.syncExams ?? DEFAULT_SETTINGS.school!.syncExams,
+          syncHomework: raw.settings?.school?.syncHomework ?? DEFAULT_SETTINGS.school!.syncHomework,
+          autoSyncOnOpen:
+            raw.settings?.school?.autoSyncOnOpen ?? DEFAULT_SETTINGS.school!.autoSyncOnOpen,
+          lastSyncedAt: raw.settings?.school?.lastSyncedAt,
+          lastSyncSummary: raw.settings?.school?.lastSyncSummary,
+        },
         preferences: {
           chatIncludeTaskContext:
             raw.settings?.preferences?.chatIncludeTaskContext ??

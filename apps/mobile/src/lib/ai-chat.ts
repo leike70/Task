@@ -6,8 +6,11 @@ import {
   type DsPendingAction,
   type IntakeAttachment,
   type Item,
+  type SchoolQueryKind,
+  type UserProfile,
 } from '@shixiang/shared';
 import { formatItemTimeDisplay } from './format';
+import { querySchoolViaBridge } from './school';
 
 type ContentPart =
   | { type: 'text'; text: string }
@@ -84,6 +87,29 @@ const DS_AGENT_TOOLS = [
           },
         },
         required: ['query'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'query_school_info',
+      description:
+        '通过电脑端岱宗盒子 (dzhz) 只读实时查询西安交通大学校园教务与思源学堂信息：课表(schedule)、考试安排(exams)、思源学堂作业DDL(homework)、成绩(grades)、校园通知(notices)、空闲教室(emptyrooms)。当用户询问学校课程、考试时间考场、思源作业截止、成绩或教室时直接调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          kind: {
+            type: 'string',
+            enum: ['schedule', 'exams', 'homework', 'grades', 'notices', 'emptyrooms'],
+            description: '要查询的校园信息类别',
+          },
+          keyword: {
+            type: 'string',
+            description: '可选筛选关键词（如课程名、学期、教学楼）',
+          },
+        },
+        required: ['kind'],
       },
     },
   },
@@ -456,6 +482,8 @@ export async function sendBuiltInDsChat(params: {
   userText: string;
   attachments?: IntakeAttachment[];
   apiConfig: AppSettings['api'];
+  mailboxConfig?: AppSettings['mailbox'];
+  userProfile?: UserProfile;
   existingItems: Item[];
   includeTaskContext: boolean;
   toolExecutors?: DsToolExecutors;
@@ -467,6 +495,8 @@ export async function sendBuiltInDsChat(params: {
     userText,
     attachments = [],
     apiConfig,
+    mailboxConfig,
+    userProfile,
     existingItems,
     includeTaskContext,
     onProgress,
@@ -493,17 +523,28 @@ export async function sendBuiltInDsChat(params: {
     hour12: false,
   });
 
+  const profileParts = [
+    userProfile?.name?.trim() ? `- 姓名：${userProfile.name.trim()}` : '',
+    userProfile?.studentId?.trim() ? `- 学号：${userProfile.studentId.trim()}` : '',
+    userProfile?.extraInfo?.trim() ? `- 其他补充信息：\n${userProfile.extraInfo.trim()}` : '',
+  ].filter(Boolean);
+  const userProfileSection =
+    profileParts.length > 0
+      ? `\n以下是用户保存在本地的个人档案（用户发来名单、表格、PDF、考试/答辩/排班/分班安排或让你查询学校事项时，务必主动对照姓名、学号与补充信息精准筛出与用户本人相关的条目）：\n${profileParts.join('\n')}`
+      : '';
+
   const systemPrompt = [
-    '你是「事项清单」手机 App 内置的私人助手（DeepSeek）。',
+    '你是「Task」手机 App 内置的私人助手（DeepSeek）。',
     `当前本地时间：${nowStr}。计算「今天/明天/后天/3天内」一律按自然日（00:00-23:59）理解。`,
     '工具权限与安全准则（必须严格遵守）：',
-    '1. 只读联网能力（open_webpage / web_search）可直接调用：用户发网址或让你查资料时，主动联网检索并读取网页，给出准确结论与链接。',
+    '1. 只读能力（open_webpage / web_search / query_school_info）可直接调用：用户发网址、查资料，或问学校课表/考试/思源作业/成绩/空教室/校园通知时，主动调用对应只读工具，给出准确结论。',
     '2. 任何写入或外部执行操作（create_item / update_item / delete_item / dispatch_to_pc_dsh）均由系统自动弹出「待确认操作卡片」保护，不会擅自执行：',
     '   - 当用户明确提出要新建/修改/删除事项，或明确要求交给电脑版 DSH 执行某事时，**必须立即调用对应的工具**，不要只在文字里口头询问而不调用工具（只有调用了工具，App 界面才会出现「确认执行 / 取消」卡片！）。',
     '   - 工具返回 awaiting_user_confirmation 后，在回复中简明说明方案并提示用户点击下方「确认执行」，严禁谎称已经执行完成。',
     '   - 严禁在用户没有要求操作电脑时擅自调用 dispatch_to_pc_dsh。',
     '3. 调用 update_item / delete_item 时，itemId 必须传纯 ID 字符串（例如 item_abc123，不要带 id: 前缀）。',
     '回复风格：简洁干练、结论先行、用简体中文，重点加粗或分点，附上参考链接（如有）。',
+    userProfileSection,
     includeTaskContext
       ? `\n以下是用户手机端当前活跃事项清单（操作已有事项时请准确引用 id）：\n${buildActiveItemsContext(existingItems)}`
       : '',
@@ -691,6 +732,34 @@ export async function sendBuiltInDsChat(params: {
           executedActions.push(`联网搜索「${q.slice(0, 14)}」`);
         }
         toolOutput = sr.content;
+      } else if (fnName === 'query_school_info') {
+        ranReadOnlyToolInRound = true;
+        const kindRaw = String(args.kind ?? 'homework');
+        const kindLabels: Record<SchoolQueryKind, string> = {
+          schedule: '本学期课表',
+          exams: '考试安排',
+          homework: '思源作业',
+          grades: '教务成绩',
+          notices: '校园通知',
+          emptyrooms: '空闲教室',
+        };
+        const kind: SchoolQueryKind = kindRaw in kindLabels ? (kindRaw as SchoolQueryKind) : 'homework';
+        const keyword = String(args.keyword ?? '').trim();
+        onProgress?.(`正在查询学校${kindLabels[kind]}…`);
+        if (!mailboxConfig) {
+          toolOutput = '手机端未配置电脑连接，请先在「设置 → 电脑 DSH 连接」配对并开启「校园教务（岱宗盒子）」。';
+        } else {
+          try {
+            const res = await querySchoolViaBridge(mailboxConfig, kind, keyword, signal);
+            if (res.ok) {
+              executedActions.push(`查询学校·${kindLabels[kind]}`);
+            }
+            toolOutput = res.summary;
+          } catch (err) {
+            if (signal?.aborted) throw createAbortError();
+            toolOutput = `查询学校${kindLabels[kind]}失败：${err instanceof Error ? err.message : String(err)}。请确认电脑已运行桥接与岱宗盒子服务并在「设置 → 校园教务」中登录。`;
+          }
+        }
       } else if (fnName === 'create_item') {
         const title = String(args.title ?? '').trim();
         const kind = args.kind === 'event' ? 'event' : 'task';

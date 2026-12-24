@@ -37,6 +37,7 @@ import {
   triggerHaptic,
   type SharedIntentPayload,
 } from '../lib/native-bridge';
+import { buildSchoolSyncDrafts, syncSchoolData } from '../lib/school';
 
 export interface ToastState {
   message: string;
@@ -72,10 +73,14 @@ export function useAppStore() {
   const [bridgeStatus, setBridgeStatus] = useState<BridgeHeartbeat | null>(null);
   const [directTunnelActive, setDirectTunnelActive] = useState(false);
   const [isDsBusy, setIsDsBusy] = useState(false);
+  const [isSyncingSchool, setIsSyncingSchool] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [incomingShare, setIncomingShare] = useState<SharedIntentPayload | null>(null);
+  const [incomingDsFile, setIncomingDsFile] = useState<SharedIntentPayload | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const schoolSyncRunningRef = useRef(false);
+  const schoolAutoSyncedRef = useRef(false);
   const itemsRef = useRef(items);
   itemsRef.current = items;
   const dsChatRef = useRef(dsChatMessages);
@@ -113,7 +118,11 @@ export function useAppStore() {
 
       const shared = await consumePendingAndroidShare();
       if (shared && active) {
-        setIncomingShare(shared);
+        if (shared.target === 'ds_chat') {
+          setIncomingDsFile(shared);
+        } else {
+          setIncomingShare(shared);
+        }
       }
     })();
 
@@ -124,7 +133,11 @@ export function useAppStore() {
         void (async () => {
           const shared = await consumePendingAndroidShare();
           if (shared && active) {
-            setIncomingShare(shared);
+            if (shared.target === 'ds_chat') {
+              setIncomingDsFile(shared);
+            } else {
+              setIncomingShare(shared);
+            }
           }
         })();
       }).then((h) => {
@@ -439,6 +452,7 @@ export function useAppStore() {
           attachments: params.attachments,
           existingItems: itemsRef.current,
           apiConfig: settings.api,
+          userProfile: settings.userProfile,
         });
 
         const { itemsToCreate, pendingReviews: nextReviews } = reconcileCandidates({
@@ -503,7 +517,13 @@ export function useAppStore() {
         throw err;
       }
     },
-    [settings.api, settings.mailbox, settings.preferences?.defaultDshPermission, showToast]
+    [
+      settings.api,
+      settings.mailbox,
+      settings.preferences?.defaultDshPermission,
+      settings.userProfile,
+      showToast,
+    ]
   );
 
   // Dispatch to PC DSH (for an existing item or a quick action)
@@ -745,6 +765,8 @@ export function useAppStore() {
           apiConfig: settings.api,
           existingItems: itemsRef.current,
           includeTaskContext: params.includeTaskContext,
+          userProfile: settings.userProfile,
+          mailboxConfig: settings.mailbox,
           signal: abortController.signal,
           onProgress: (statusText) => {
             if (abortController.signal.aborted) return;
@@ -797,7 +819,7 @@ export function useAppStore() {
         }
       }
     },
-    [bridgeStatus?.online, settings.api, settings.mailbox, showToast]
+    [bridgeStatus?.online, settings.api, settings.mailbox, settings.userProfile, showToast]
   );
 
   const approveDsAction = useCallback(
@@ -1159,6 +1181,161 @@ export function useAppStore() {
     showToast('下一条消息将在电脑 DSH 新开独立会话');
   }, [showToast]);
 
+  // Low-battery school sync via pc-bridge -> dzhz :server (manual or 6h-gated on-open)
+  const syncSchoolNow = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (schoolSyncRunningRef.current) return;
+      schoolSyncRunningRef.current = true;
+      setIsSyncingSchool(true);
+      try {
+        const payload = await syncSchoolData(settings.mailbox);
+        const drafts = buildSchoolSyncDrafts(payload, {
+          syncExams: settings.school?.syncExams ?? true,
+          syncHomework: settings.school?.syncHomework ?? true,
+        });
+
+        const nowIso = new Date().toISOString();
+        let addedCount = 0;
+        let updatedCount = 0;
+        let autoDoneCount = 0;
+
+        setItems((prev) => {
+          const byExternalId = new Map<string, number>();
+          prev.forEach((it, idx) => {
+            if (it.externalId) byExternalId.set(it.externalId, idx);
+          });
+
+          const next = [...prev];
+          const toPrepend: Item[] = [];
+
+          for (const draft of drafts) {
+            const existingIdx = byExternalId.get(draft.externalId);
+            if (existingIdx !== undefined) {
+              const existing = next[existingIdx]!;
+              const keepCustomNotes =
+                Boolean(existing.notes) && !existing.notes!.includes('来源：岱宗盒子');
+              const markCompleted = Boolean(draft.completed) && existing.status === 'active';
+              const changed =
+                existing.title !== draft.title ||
+                (existing.location ?? '') !== (draft.location ?? '') ||
+                (existing.startAt ?? null) !== (draft.startAt ?? null) ||
+                (existing.endAt ?? null) !== (draft.endAt ?? null) ||
+                (existing.dueAt ?? null) !== (draft.dueAt ?? null) ||
+                (!keepCustomNotes && (existing.notes ?? '') !== (draft.notes ?? '')) ||
+                markCompleted;
+
+              if (changed) {
+                if (markCompleted) autoDoneCount += 1;
+                else updatedCount += 1;
+                next[existingIdx] = {
+                  ...existing,
+                  title: draft.title,
+                  location: draft.location,
+                  startAt: draft.startAt ?? null,
+                  endAt: draft.endAt ?? null,
+                  dueAt: draft.dueAt ?? null,
+                  notes: keepCustomNotes ? existing.notes : draft.notes,
+                  status: markCompleted ? 'done' : existing.status,
+                  completedAt: markCompleted ? nowIso : existing.completedAt,
+                  updatedAt: nowIso,
+                };
+              }
+            } else if (!draft.completed) {
+              addedCount += 1;
+              toPrepend.push({
+                id: createId('item'),
+                externalId: draft.externalId,
+                kind: draft.kind,
+                title: draft.title,
+                location: draft.location,
+                notes: draft.notes,
+                startAt: draft.startAt ?? null,
+                endAt: draft.endAt ?? null,
+                dueAt: draft.dueAt ?? null,
+                tags: draft.tags,
+                status: 'active',
+                source: 'school_dzhz',
+                createdAt: nowIso,
+                updatedAt: nowIso,
+                completedAt: null,
+                isNew: true,
+              });
+            }
+          }
+
+          return toPrepend.length > 0 ? [...toPrepend, ...next] : next;
+        });
+
+        const parts: string[] = [];
+        if (addedCount > 0) parts.push(`新增 ${addedCount} 条`);
+        if (updatedCount > 0) parts.push(`更新 ${updatedCount} 条`);
+        if (autoDoneCount > 0) parts.push(`自动勾选已提交 ${autoDoneCount} 条`);
+        const summary =
+          parts.length > 0
+            ? parts.join(' · ')
+            : `已是最新（考试 ${payload.exams.length} / 作业 ${payload.homework.length}）`;
+
+        setSettings((prev) => ({
+          ...prev,
+          school: {
+            enabled: prev.school?.enabled ?? true,
+            autoSyncOnOpen: prev.school?.autoSyncOnOpen ?? true,
+            syncExams: prev.school?.syncExams ?? true,
+            syncHomework: prev.school?.syncHomework ?? true,
+            lastSyncedAt: nowIso,
+            lastSyncSummary: summary,
+          },
+        }));
+
+        if (!opts?.silent || addedCount > 0 || autoDoneCount > 0) {
+          void triggerHaptic('light');
+          showToast(`校园教务同步完成：${summary}`);
+        }
+      } catch (err) {
+        if (!opts?.silent) {
+          showToast(`校园同步失败：${err instanceof Error ? err.message : String(err)}`);
+        }
+      } finally {
+        schoolSyncRunningRef.current = false;
+        setIsSyncingSchool(false);
+      }
+    },
+    [
+      settings.mailbox,
+      settings.school?.syncExams,
+      settings.school?.syncHomework,
+      showToast,
+    ]
+  );
+
+  // Zero-background-drain auto sync: runs at most once per app open when >6h stale and tunnel is live
+  useEffect(() => {
+    if (
+      !hydrated ||
+      !directTunnelActive ||
+      !settings.school?.enabled ||
+      !settings.school?.autoSyncOnOpen ||
+      schoolAutoSyncedRef.current
+    ) {
+      return;
+    }
+    const lastTs = settings.school.lastSyncedAt ? Date.parse(settings.school.lastSyncedAt) : 0;
+    const SIX_HOURS_MS = 6 * 3600 * 1000;
+    if (!lastTs || Date.now() - lastTs >= SIX_HOURS_MS) {
+      schoolAutoSyncedRef.current = true;
+      void syncSchoolNow({ silent: true });
+    } else {
+      schoolAutoSyncedRef.current = true;
+    }
+  }, [
+    hydrated,
+    directTunnelActive,
+    settings.school?.enabled,
+    settings.school?.autoSyncOnOpen,
+    settings.school?.lastSyncedAt,
+    syncSchoolNow,
+  ]);
+
   // Safe local JSON backup / merge-restore (never exports API keys or tokens)
   const exportBackupJson = useCallback(() => {
     return JSON.stringify(
@@ -1228,6 +1405,10 @@ export function useAppStore() {
     dismissToast: () => setToast(null),
     incomingShare,
     clearIncomingShare: () => setIncomingShare(null),
+    incomingDsFile,
+    clearIncomingDsFile: () => setIncomingDsFile(null),
+    isSyncingSchool,
+    syncSchoolNow,
     submitIntake,
     triggerDshDispatch,
     toggleItemDone,

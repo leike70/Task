@@ -43,6 +43,18 @@ export function App() {
     }
   }, [store.incomingShare]);
 
+  // Android "Open with Task" (ACTION_VIEW) jumps straight into Built-in DS chat
+  useEffect(() => {
+    if (store.incomingDsFile) {
+      setCaptureOpen(false);
+      setSettingsOpen(false);
+      setDispatchCenterOpen(false);
+      setDetailItemId(null);
+      setDispatchItem(null);
+      setActiveTab('chat');
+    }
+  }, [store.incomingDsFile]);
+
   // Clicking a scheduled Android reminder opens that exact item detail sheet
   useEffect(() => {
     return subscribeNotificationTap((itemId) => {
@@ -266,6 +278,8 @@ export function App() {
           directTunnelActive={store.directTunnelActive}
           activeDispatchesCount={activeDispatchesCount}
           isDsBusy={store.isDsBusy}
+          incomingDsFile={store.incomingDsFile}
+          onConsumeIncomingDsFile={store.clearIncomingDsFile}
           onOpenDispatchCenter={() => setDispatchCenterOpen(true)}
           onSendDs={store.sendDsChatMessage}
           onSendDsh={store.sendDshChatMessage}
@@ -438,6 +452,8 @@ export function App() {
         directTunnelActive={store.directTunnelActive}
         itemsCount={store.items.length}
         quickActions={store.quickActions}
+        isSyncingSchool={store.isSyncingSchool}
+        onSyncSchoolNow={() => store.syncSchoolNow()}
         onSaveSettings={store.setSettings}
         onSetTheme={store.setTheme}
         onSaveQuickActions={store.setQuickActions}

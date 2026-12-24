@@ -66,6 +66,7 @@ flowchart TB
 1. **多入口收集**：
    - 应用内点底部「投递事项」打开 `CaptureSheet.tsx`，支持输入文字、粘贴、选多张图片（前端 `compressImageFile` 自动压缩）。
    - 系统级分享：Android 原生 `MainActivity.kt` 监听 `ACTION_SEND` / `ACTION_SEND_MULTIPLE`，将微信/相册/浏览器分享过来的文本和图片（缩放到 ≤1440px JPEG Base64）暂存至 `PendingShareStore`，App 启动或切回前台时通过 `WidgetBridgePlugin.consumePendingShare()` 自动拉起投递页。
+   - **系统「以其他方式打开 (`ACTION_VIEW`)」直达内置 DS**：在微信/QQ/文件管理器点击图片、PDF、`.docx`/`.xlsx`/`.pptx` 或文本文件选择「用其他应用打开 → Task」，`MainActivity.kt` 原生抽取文档文本或通过 `PdfRenderer` 渲染前 4 页截图，自动切入内置 DS 对话框并预填附件与内容，结合「我的信息」即可直接发问筛选本人相关安排。
 2. **结构化解析**：
    - `ai-intake.ts` 读取 `packages/shared/src/intake-prompt.ts` 的提示词，带上手机当前活跃事项摘要与本地时间，调用用户配置的 OpenAI 兼容多模态接口（默认 `deepseek-flash`），并用 `parseIntakeResponse()` 剥离 `<think>` 思考块与 Markdown 代码围栏，提取候选事项数组 `ExtractedItemCandidate[]`。
 3. **冲突门控与落库**：
@@ -85,16 +86,18 @@ flowchart TB
 
 ### 流程 3：内置 DS 对话 + 工具调用与人工审批闭环
 1. **双通道设计**：`ChatView.tsx` 顶部切换「内置 DS」与「电脑 DSH」，支持完整 Markdown 渲染（标题、列表、引用、一键复制代码块）、聊天图片灯箱预览、自适应多行输入与 IME 防误触回车。
-2. **内置 DS 的分级权限工具循环（`ai-chat.ts`）**：
-   - **只读工具自动执行**：`web_search`（DuckDuckGo 实时联网搜索）、`open_webpage`（通过 Jina Reader / 直连读取网页正文）自动执行并返回结果摘要胶囊。
+2. **内置 DS 的分级权限工具循环（`ai-chat.ts`）与个人档案注入**：
+   - **「我的信息」自动上下文**：在「设置 → 我的信息」填写姓名、学号与学院/班级/分组等补充信息（仅存本机），自动注入到内置 DS 与 AI 整理提示词中，分析通知/课表/考场名单时可直接定位与你相关的条目。
+   - **只读工具自动执行**：`web_search`（DuckDuckGo 实时联网搜索）、`open_webpage`（通过 Jina Reader / 直连读取网页正文）、`query_school_info`（经 `pc-bridge` 直连查询本机岱宗盒子 `dzhz :server` 课表/考试/思源作业/成绩/通知/空教室）自动执行并返回结果摘要胶囊。
    - **写操作与派单强制人工确认（Human-in-the-Loop）**：当 DS 调用 `create_item`、`update_item`、`delete_item` 或 `dispatch_to_pc_dsh` 时，代码**绝不直接落库或发单**，而是生成 `DsPendingAction` 确认卡片附在回复气泡底部，直到用户点击「确认执行」才通过 `useAppStore.approveDsAction()` 真正执行。
    - **随时终止**：内置 DS 通过 `AbortController` 立即中断 HTTP 请求；电脑 DSH 则走取消接口终止远端进程。
 
 ### 流程 4：手机 ↔ Windows 电脑版 DSH 跨网零服务器协同（核心机制）
 整套远程联动完全不依赖 ToDesk 或付费服务器，核心都在 `apps/pc-bridge`：
 
-1. **双通道通信（直连优先 + 私有 Gist 兜底）**：
-   - **主通道（直连无冷却）**：`tunnel.ts` 在电脑本地启动一个轻量 HTTP 服务（鉴权用随机 `token`），并自动调用 `cloudflared tunnel --url http://127.0.0.1:<port>` 拉起免费 **Cloudflare Quick Tunnel** 获取公网 HTTPS 地址，将该地址写入心跳数据。手机端发现心跳里有活跃 `directTunnelUrl` 后，**发消息、拉进度、终止任务全部直连电脑本地 HTTP**，零 GitHub API 限流、零冷却延迟。
+1. **双通道通信（自愈直连隧道优先 + 私有 Gist 兜底）**：
+   - **主通道（自愈直连无冷却）**：`tunnel.ts` 在电脑本地启动鉴权 HTTP 服务，并托管 `cloudflared`（通过本机 `--metrics` `/ready` 探活、断线自动退避重连与系统休眠唤醒恢复），将最新公网 HTTPS 地址同步给手机。手机端发消息、拉进度、急停任务以及校园教务代理（`/api/school/*`）全部走该直连通道，零 GitHub API 限流。
+   - **可选校园教务联动（零手机后台耗电）**：`dzhz.ts` 将本机独立运行的开源 [岱宗盒子 `dzhz :server`](https://github.com/xjtu-dzhz/dzhz)（`127.0.0.1:8123`，独立进程隔离以保持本仓库 MIT 协议清洁）安全代理至手机端；支持手机端登录/MFA 验证、一键同步考试与思源学堂作业 DDL 进首页并自动绑定原生闹钟，仅在手动点击或打开 App 距上次超过 6 小时时同步，无手机后台轮询耗电。
    - **兜底信箱（免服务器跨网）**：`poller.ts` 支持 `gist`（GitHub 私有 Gist）和 `http`（本地/自建 `apps/mailbox`）两种模式。Gist 模式下自动限频（轮询 ≥10s、心跳 ≥10min）以防触发 GitHub API 限流，主要负责**首次发现隧道地址**以及**电脑离线时排队暂存任务**。
 2. **电脑端调用本地 `dsh` 执行（`dsh-runner.ts`）**：
    - 收到派单后，先将手机传来的附件图片解码落盘到 `~/.shixiang-bridge/attachments/`。
@@ -134,19 +137,21 @@ flowchart TB
 │   ├── android-native/         # Kotlin 原生插件（MainActivity / WidgetBridgePlugin / ExactReminderReceiver）与谷歌风矢量/PNG 图标
 │   └── scripts/sync-android-native.mjs  # Capacitor Android 工程自动注入脚本
 ├── apps/pc-bridge/
-│   ├── src/index.ts            # CLI 入口（start / setup-gist / pair）与默认去代理直连初始化
+│   ├── src/index.ts            # CLI 入口（start / setup-gist / pair）、PID 单实例锁与去代理直连初始化
 │   ├── src/config.ts           # ~/.shixiang-bridge/config.json 配置与日志管理
-│   ├── src/tunnel.ts           # 本地鉴权 HTTP 服务 + Cloudflare Quick Tunnel 自动托管
-│   ├── src/poller.ts           # Gist / HTTP 信箱轮询、心跳上报与取消状态同步
+│   ├── src/tunnel.ts           # 本地鉴权 HTTP 服务、/api/school/* 代理与 cloudflared 自愈看门狗
+│   ├── src/dzhz.ts             # 本机岱宗盒子 dzhz :server (127.0.0.1:8123) 独立进程客户端
+│   ├── src/poller.ts           # Gist / HTTP 信箱轮询、心跳上报、休眠恢复与取消状态同步
 │   ├── src/dsh-runner.ts       # 本地 dsh --profile headless --json 调用与 Windows 进程树强杀
 │   ├── src/tray.ts             # Windows 右下角轻量托盘状态图标
 │   ├── dsh-bridge.patch.yml    # DSH headless profile 补丁（启用凭据服务与网页抓取）
-│   └── scripts/install-startup.ps1  # Windows 开机静默自启安装/卸载脚本（Unicode VBS + 直连）
+│   ├── scripts/install-startup.ps1  # Windows 开机静默自启安装/卸载脚本（Unicode VBS + 直连）
+│   └── scripts/setup-dzhz.ps1       # 一键拉取/启动本机岱宗盒子 dzhz :server 并写入桥接配置
 ├── apps/mailbox/               # 【可选】自建 HTTP 中转信箱（Cloudflare Workers / Node / 云函数）
 │   ├── src/core.ts             # 统一 REST 逻辑（派单/认领/更新/取消/心跳，含防过期覆盖锁）
 │   ├── src/worker.ts           # Cloudflare Workers KV 适配器
 │   └── src/node-server.ts      # 独立 Node.js JSON 文件存储服务
-├── 电脑桥接助手.bat             # Windows 一体化启动脚本（[1] 直连启动 / [2] 看配对码 / [3] 开机自启）
+├── 电脑桥接助手.bat             # Windows 一体化启动脚本（[1] 直连启动 / [2] 配对码 / [3] 开机自启 / [4] 岱宗盒子校园接口）
 └── .github/workflows/build-android-apk.yml  # GitHub Actions 云端自动构建 Android APK
 ```
 
@@ -160,7 +165,7 @@ flowchart TB
 ## 快速上手
 
 ### 1. 获取 Android 成品软件（Task APK，无需本机安装 Android SDK）
-- **方式 A（最简单 · 直接下载成品安装包）**：打开本仓库右侧 **[Releases 页面](https://github.com/leike70/Task/releases/latest)**，直接下载 `Task-v1.0.0.apk` 传到安卓手机安装即可。
+- **方式 A（最简单 · 直接下载成品安装包）**：打开本仓库右侧 **[Releases 页面](https://github.com/leike70/Task/releases/latest)**，直接下载最新 `.apk` 传到安卓手机安装即可。
 - **方式 B（云端自动构建最新版）**：在 GitHub 仓库的 **Actions → Build Android APK** 下载最新一次构建 Artifacts 里的 `Task-android-apk`（Fork 后二次开发同样自动出包）。
 - **方式 C（本机离线源码构建）**：安装 Node.js 22、JDK 21 与 Android SDK 后执行：
   ```powershell
@@ -187,7 +192,8 @@ flowchart TB
 2. **双击根目录 `电脑桥接助手.bat`**：
    - 按 **`1`** 启动电脑 DSH 桥接（直连免代理模式，右下角托盘出现绿点）；
    - 按 **`2`** 查看手机配对码 JSON，复制到手机 **Task → 设置 → 电脑版 DSH 连接** 粘贴导入；
-   - 按 **`3`** 注册 Windows 开机静默自启（托盘常驻、无黑框）。
+   - 按 **`3`** 注册 Windows 开机静默自启（托盘常驻、无黑框）；
+   - 按 **`4`**（可选）一键配置并启动本机岱宗盒子 `dzhz :server` 校园教务接口，再在手机 **设置 → 校园教务（岱宗盒子）** 登录并开启低耗电同步。
 
 > **代理软件提示（如 Clash Verge / TUN 模式）**：桥接启动时已自动清空进程级代理环境变量；若开启了系统级 TUN 接管，建议将 `dsh`、`cloudflared`、`api.deepseek.com` 加入 `DIRECT` 直连规则，避免隧道或接口波动。
 

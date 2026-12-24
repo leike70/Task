@@ -65,6 +65,32 @@ export function getActiveDirectTunnelUrl(): string | null {
   return tunnelState?.active ? tunnelState.url : null;
 }
 
+/**
+ * Resolves a live direct HTTP endpoint (pc-bridge tunnel in gist mode, or configured HTTP baseUrl)
+ * so auxiliary features like school/dzhz proxy can share the exact same authenticated tunnel.
+ */
+export async function resolveDirectBridgeEndpoint(
+  cfg: AppSettings['mailbox'],
+  forceRefresh = false
+): Promise<{ url: string; token: string } | null> {
+  if (!isMailboxConfigured(cfg)) return null;
+  if (cfg.mode !== 'gist') {
+    const url = cfg.baseUrl.trim().replace(/\/+$/, '');
+    return url ? { url, token: cfg.token.trim() } : null;
+  }
+  if (forceRefresh || !tunnelState?.url || !tunnelState.active) {
+    try {
+      await readGistBlob(cfg, forceRefresh);
+    } catch {
+      // fall back to cached tunnel if present
+    }
+  }
+  if (tunnelState?.url && tunnelState.token) {
+    return { url: tunnelState.url, token: tunnelState.token };
+  }
+  return null;
+}
+
 function normalizeGistHeartbeat(hb: BridgeHeartbeat | null): BridgeHeartbeat {
   if (!hb) return { online: false, busy: false, lastSeenAt: '' };
   const ageMs = Date.now() - Date.parse(hb.lastSeenAt);

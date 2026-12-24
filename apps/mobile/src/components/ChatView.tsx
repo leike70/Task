@@ -7,6 +7,7 @@ import {
   Check,
   Copy,
   Globe,
+  GraduationCap,
   History,
   ImagePlus,
   Laptop,
@@ -22,16 +23,18 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type {
-  BridgeHeartbeat,
-  ChatChannel,
-  ChatMessage,
-  DispatchPermission,
-  DsPendingAction,
-  IntakeAttachment,
+import {
+  createId,
+  type BridgeHeartbeat,
+  type ChatChannel,
+  type ChatMessage,
+  type DispatchPermission,
+  type DsPendingAction,
+  type IntakeAttachment,
 } from '@shixiang/shared';
 import { compressImageFile } from '../lib/ai-intake';
 import { formatTimeClock } from '../lib/format';
+import type { SharedIntentPayload } from '../lib/native-bridge';
 
 interface ChatViewProps {
   dsMessages: ChatMessage[];
@@ -45,6 +48,8 @@ interface ChatViewProps {
   directTunnelActive: boolean;
   activeDispatchesCount: number;
   isDsBusy: boolean;
+  incomingDsFile?: SharedIntentPayload | null;
+  onConsumeIncomingDsFile?: () => void;
   onOpenDispatchCenter: () => void;
   onSendDs: (params: {
     text: string;
@@ -342,6 +347,8 @@ export function ChatView({
   directTunnelActive,
   activeDispatchesCount,
   isDsBusy,
+  incomingDsFile,
+  onConsumeIncomingDsFile,
   onOpenDispatchCenter,
   onSendDs,
   onSendDsh,
@@ -376,6 +383,30 @@ export function ChatView({
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [activeMessages.length, lastMsg?.status, lastMsg?.pendingActions?.length, channel]);
+
+  // Receive Android "Open with Task" file / image / PDF directly into Built-in DS chat
+  useEffect(() => {
+    if (!incomingDsFile) return;
+    setChannel('ds');
+    if (incomingDsFile.text) {
+      setInputText(incomingDsFile.text);
+    }
+    if (incomingDsFile.images && incomingDsFile.images.length > 0) {
+      setAttachments(
+        incomingDsFile.images.slice(0, 4).map((img) => ({
+          id: createId('att'),
+          name: img.name,
+          mimeType: img.mimeType,
+          dataUrl: img.dataUrl,
+        }))
+      );
+    }
+    onCopyNotice(
+      `已通过「${incomingDsFile.fileName || '外部文件'}」打开内置 DS，可直接发送提问`
+    );
+    onConsumeIncomingDsFile?.();
+    window.setTimeout(() => textareaRef.current?.focus(), 120);
+  }, [incomingDsFile, onConsumeIncomingDsFile, onCopyNotice]);
 
   // Progressive fallback for auto-growing textarea when CSS field-sizing: content is unavailable
   useEffect(() => {
@@ -688,6 +719,8 @@ export function ChatView({
                         <span key={`${act}-${idx}`} className="m3-tool-pill">
                           {act.includes('网页') || act.includes('搜索') ? (
                             <Globe size={11} />
+                          ) : act.includes('校园') || act.includes('学校') || act.includes('教务') || act.includes('岱宗') ? (
+                            <GraduationCap size={11} />
                           ) : (
                             <Zap size={11} />
                           )}

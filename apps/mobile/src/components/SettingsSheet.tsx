@@ -10,20 +10,30 @@ import {
   Download,
   Eye,
   EyeOff,
+  GraduationCap,
   Laptop,
   Loader2,
+  LogOut,
   Moon,
   Palette,
   Plus,
+  RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
   Trash2,
   Upload,
+  User,
   Wifi,
   Zap,
 } from 'lucide-react';
-import { createId, type AppSettings, type BridgeHeartbeat, type QuickAction } from '@shixiang/shared';
+import {
+  createId,
+  type AppSettings,
+  type BridgeHeartbeat,
+  type QuickAction,
+  type SchoolStatusSnapshot,
+} from '@shixiang/shared';
 import { testApiConnection } from '../lib/ai-chat';
 import { extractHostLabel, maskSecret } from '../lib/format';
 import { getActiveDirectTunnelUrl } from '../lib/mailbox';
@@ -36,10 +46,18 @@ import {
   sendTestNotificationNow,
   type NotificationDiagnostics,
 } from '../lib/native-bridge';
+import {
+  fetchSchoolStatus,
+  loginSchoolAccount,
+  logoutSchoolAccount,
+  submitSchoolMfa,
+} from '../lib/school';
 import { SheetDialog } from './SheetDialog';
 
 export type SettingsSubPage =
   | 'root'
+  | 'profile'
+  | 'school'
   | 'api'
   | 'dsh'
   | 'preferences'
@@ -57,6 +75,8 @@ interface SettingsSheetProps {
   directTunnelActive: boolean;
   itemsCount: number;
   quickActions: QuickAction[];
+  isSyncingSchool: boolean;
+  onSyncSchoolNow: () => Promise<void>;
   onSaveSettings: (next: AppSettings) => void;
   onSetTheme: (theme: AppSettings['theme']) => void;
   onSaveQuickActions: (next: QuickAction[]) => void;
@@ -77,6 +97,8 @@ const LEAD_TIME_OPTIONS = [
 
 const PAGE_TITLES: Record<SettingsSubPage, string> = {
   root: '设置',
+  profile: '我的信息',
+  school: '校园教务 · 岱宗盒子',
   api: '内置 AI 接口',
   dsh: '电脑 DSH 连接',
   preferences: '对话与投递偏好',
@@ -95,6 +117,8 @@ export function SettingsSheet({
   directTunnelActive,
   itemsCount,
   quickActions,
+  isSyncingSchool,
+  onSyncSchoolNow,
   onSaveSettings,
   onSetTheme,
   onSaveQuickActions,
@@ -120,8 +144,37 @@ export function SettingsSheet({
   const [sendingTestNotif, setSendingTestNotif] = useState(false);
   const [sendingInstantNotif, setSendingInstantNotif] = useState(false);
   const [systemClockText, setSystemClockText] = useState<string>('');
+  const [schoolStatus, setSchoolStatus] = useState<SchoolStatusSnapshot | null>(null);
+  const [loadingSchoolStatus, setLoadingSchoolStatus] = useState(false);
+  const [schoolUsername, setSchoolUsername] = useState('');
+  const [schoolPassword, setSchoolPassword] = useState('');
+  const [schoolLoggingIn, setSchoolLoggingIn] = useState(false);
+  const [schoolMfaCode, setSchoolMfaCode] = useState('');
+  const [schoolSubmittingMfa, setSchoolSubmittingMfa] = useState(false);
+  const [schoolFeedback, setSchoolFeedback] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
 
   const prevOpenRef = useRef(false);
+
+  const refreshSchoolStatusNow = async () => {
+    setLoadingSchoolStatus(true);
+    try {
+      const status = await fetchSchoolStatus(draft.mailbox);
+      setSchoolStatus(status);
+    } finally {
+      setLoadingSchoolStatus(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!open || page !== 'school') return;
+    if (!schoolUsername && draft.userProfile?.studentId) {
+      setSchoolUsername(draft.userProfile.studentId);
+    }
+    void refreshSchoolStatusNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, page]);
 
   useEffect(() => {
     if (!open || page !== 'notifications') return;
@@ -217,6 +270,19 @@ export function SettingsSheet({
       ? '全权限执行'
       : '受限安全区';
   const prefSubtitle = `${prefEngineLabel} · ${prefPermLabel}`;
+
+  const profileName = settings.userProfile?.name?.trim() || '';
+  const profileSid = settings.userProfile?.studentId?.trim() || '';
+  const profileSubtitle =
+    profileName || profileSid
+      ? [profileName, profileSid].filter(Boolean).join(' · ')
+      : '未填写 · 供内置 DS 查询我的安排';
+
+  const schoolSubtitle = settings.school?.lastSyncSummary
+    ? settings.school.lastSyncSummary
+    : settings.school?.enabled
+      ? '已启用 · 经电脑桥接低耗电同步'
+      : '经电脑岱宗盒子查询课表、考试与思源作业';
 
   const handleSaveDraft = () => {
     onSaveSettings(draft);
@@ -384,6 +450,33 @@ export function SettingsSheet({
               <Palette size={14} />
               <span>跟随系统</span>
             </button>
+          </div>
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">个人与校园</div>
+            <div className="m3-list-group">
+              <button type="button" className="m3-setting-row" onClick={() => setPage('profile')}>
+                <span className="m3-tonal-icon tone-indigo">
+                  <User size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">我的信息</span>
+                  <span className="m3-setting-sub">{profileSubtitle}</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+
+              <button type="button" className="m3-setting-row" onClick={() => setPage('school')}>
+                <span className="m3-tonal-icon tone-green">
+                  <GraduationCap size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">校园教务（岱宗盒子）</span>
+                  <span className="m3-setting-sub">{schoolSubtitle}</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+            </div>
           </div>
 
           <div className="m3-sub-block">
@@ -1242,6 +1335,381 @@ export function SettingsSheet({
           </div>
 
           {backupNotice && <div className="m3-inline-feedback ok">{backupNotice}</div>}
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: USER PROFILE ==================== */}
+      {page === 'profile' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className="m3-surface-card">
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="profile-name">
+                姓名
+              </label>
+              <input
+                id="profile-name"
+                className="m3-input"
+                placeholder="例如：张三"
+                value={draft.userProfile?.name ?? ''}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    userProfile: {
+                      name: e.target.value,
+                      studentId: draft.userProfile?.studentId ?? '',
+                      extraInfo: draft.userProfile?.extraInfo ?? '',
+                    },
+                  })
+                }
+              />
+            </div>
+
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="profile-sid">
+                学号
+              </label>
+              <input
+                id="profile-sid"
+                className="m3-input mono"
+                placeholder="例如：2220000000"
+                value={draft.userProfile?.studentId ?? ''}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    userProfile: {
+                      name: draft.userProfile?.name ?? '',
+                      studentId: e.target.value,
+                      extraInfo: draft.userProfile?.extraInfo ?? '',
+                    },
+                  })
+                }
+              />
+            </div>
+
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="profile-extra">
+                其他补充信息（学院、班级、分组、宿舍、导师等）
+              </label>
+              <textarea
+                id="profile-extra"
+                className="m3-textarea"
+                style={{ minHeight: 108 }}
+                placeholder="例如：电气学院 自动化2201班，大物实验第3组，崇实书院..."
+                value={draft.userProfile?.extraInfo ?? ''}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    userProfile: {
+                      name: draft.userProfile?.name ?? '',
+                      studentId: draft.userProfile?.studentId ?? '',
+                      extraInfo: e.target.value,
+                    },
+                  })
+                }
+              />
+            </div>
+
+            <button type="button" className="m3-btn-primary" onClick={handleSaveDraft}>
+              <Check size={16} />
+              保存我的信息
+            </button>
+          </div>
+
+          {saveNotice && <div className="m3-inline-feedback ok">{saveNotice}</div>}
+
+          <div className="m3-group-footer">
+            此信息仅保存在手机本地，会自动注入到「内置 DS」与「AI 整理事项」上下文中。当你从微信/QQ用「以其他方式打开 → Task」打开课表、考场表、分组名单或通知文件时，内置 DS 可直接按你的姓名、学号与班级帮你精准查找。
+          </div>
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: SCHOOL (DZHZ VIA PC-BRIDGE) ==================== */}
+      {page === 'school' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className="m3-surface-card">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div>
+                <div className="m3-setting-title">岱宗盒子服务状态</div>
+                <div className="m3-setting-sub" style={{ marginTop: 2 }}>
+                  {loadingSchoolStatus
+                    ? '正在检测电脑桥接与岱宗盒子…'
+                    : !schoolStatus?.bridgeReachable
+                      ? schoolStatus?.message || '尚未连上电脑直连隧道'
+                      : !schoolStatus.dzhzRunning
+                        ? schoolStatus.message || '电脑已连上，但未启动岱宗盒子服务'
+                        : schoolStatus.authenticated
+                          ? '已登录校园教务 · 可直接同步或在内置 DS 中查询'
+                          : schoolStatus.mfaPending
+                            ? `等待短信/二次验证${schoolStatus.mfaSiteName ? `（${schoolStatus.mfaSiteName}）` : ''}`
+                            : '岱宗盒子运行中 · 尚未登录教务'}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="m3-btn-tonal compact"
+                disabled={loadingSchoolStatus}
+                onClick={() => void refreshSchoolStatusNow()}
+              >
+                {loadingSchoolStatus ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
+                刷新
+              </button>
+            </div>
+
+            {draft.school?.lastSyncedAt && (
+              <div className="m3-setting-sub" style={{ marginTop: 8 }}>
+                上次同步：{new Date(draft.school.lastSyncedAt).toLocaleString('zh-CN', { hour12: false })}
+                {draft.school.lastSyncSummary ? `（${draft.school.lastSyncSummary}）` : ''}
+              </div>
+            )}
+          </div>
+
+          {/* Login / MFA panel when dzhz is running and not yet authenticated */}
+          {schoolStatus?.dzhzRunning && !schoolStatus.authenticated && (
+            <div className="m3-surface-card">
+              {schoolStatus.mfaPending ? (
+                <>
+                  <div className="m3-field-block">
+                    <label className="m3-field-label" htmlFor="school-mfa">
+                      短信/二次验证码
+                    </label>
+                    <input
+                      id="school-mfa"
+                      className="m3-input mono"
+                      placeholder="输入手机收到的验证码"
+                      value={schoolMfaCode}
+                      onChange={(e) => setSchoolMfaCode(e.target.value)}
+                    />
+                  </div>
+                  <div className="m3-action-bar">
+                    <button
+                      type="button"
+                      className="m3-btn-primary"
+                      style={{ flex: 1 }}
+                      disabled={schoolSubmittingMfa || !schoolMfaCode.trim()}
+                      onClick={async () => {
+                        setSchoolSubmittingMfa(true);
+                        setSchoolFeedback(null);
+                        try {
+                          const res = await submitSchoolMfa(draft.mailbox, {
+                            code: schoolMfaCode.trim(),
+                          });
+                          setSchoolMfaCode('');
+                          setSchoolFeedback({ ok: res.ok, message: res.message || '已提交验证码' });
+                          await refreshSchoolStatusNow();
+                        } catch (err) {
+                          setSchoolFeedback({
+                            ok: false,
+                            message: err instanceof Error ? err.message : String(err),
+                          });
+                        } finally {
+                          setSchoolSubmittingMfa(false);
+                        }
+                      }}
+                    >
+                      {schoolSubmittingMfa ? <Loader2 size={15} className="spin" /> : <Check size={15} />}
+                      提交验证码
+                    </button>
+                    <button
+                      type="button"
+                      className="m3-btn-tonal compact"
+                      disabled={schoolSubmittingMfa}
+                      onClick={async () => {
+                        await submitSchoolMfa(draft.mailbox, { cancel: true }).catch(() => {});
+                        await refreshSchoolStatusNow();
+                      }}
+                    >
+                      取消
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="m3-field-block">
+                    <label className="m3-field-label" htmlFor="school-user">
+                      统一身份认证账号（学号 / NetID）
+                    </label>
+                    <input
+                      id="school-user"
+                      className="m3-input mono"
+                      placeholder="输入学号或 NetID"
+                      value={schoolUsername}
+                      onChange={(e) => setSchoolUsername(e.target.value)}
+                    />
+                  </div>
+                  <div className="m3-field-block">
+                    <label className="m3-field-label" htmlFor="school-pass">
+                      统一身份认证密码（仅透传至本机岱宗盒子，绝不保存）
+                    </label>
+                    <input
+                      id="school-pass"
+                      type="password"
+                      className="m3-input"
+                      placeholder="输入密码"
+                      value={schoolPassword}
+                      onChange={(e) => setSchoolPassword(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="m3-btn-primary"
+                    disabled={schoolLoggingIn || !schoolUsername.trim() || !schoolPassword}
+                    onClick={async () => {
+                      setSchoolLoggingIn(true);
+                      setSchoolFeedback(null);
+                      try {
+                        const res = await loginSchoolAccount(
+                          draft.mailbox,
+                          schoolUsername,
+                          schoolPassword
+                        );
+                        setSchoolPassword('');
+                        setSchoolFeedback({
+                          ok: res.ok,
+                          message: res.message || (res.authenticated ? '教务登录成功' : '已提交登录'),
+                        });
+                        if (res.authenticated) {
+                          const next: AppSettings = {
+                            ...draft,
+                            school: {
+                              enabled: true,
+                              autoSyncOnOpen: draft.school?.autoSyncOnOpen ?? true,
+                              syncExams: draft.school?.syncExams ?? true,
+                              syncHomework: draft.school?.syncHomework ?? true,
+                              lastSyncedAt: draft.school?.lastSyncedAt,
+                              lastSyncSummary: draft.school?.lastSyncSummary,
+                            },
+                          };
+                          setDraft(next);
+                          onSaveSettings(next);
+                        }
+                        await refreshSchoolStatusNow();
+                      } catch (err) {
+                        setSchoolFeedback({
+                          ok: false,
+                          message: err instanceof Error ? err.message : String(err),
+                        });
+                        await refreshSchoolStatusNow();
+                      } finally {
+                        setSchoolLoggingIn(false);
+                      }
+                    }}
+                  >
+                    {schoolLoggingIn ? <Loader2 size={15} className="spin" /> : <ShieldCheck size={15} />}
+                    登录校园教务
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">同步策略（零手机后台耗电）</div>
+            <div className="m3-list-group">
+              {[
+                {
+                  key: 'enabled' as const,
+                  title: '启用校园教务同步',
+                  sub: '开启后可在下方一键同步，或允许打开 App 时按间隔拉取',
+                  value: draft.school?.enabled ?? false,
+                },
+                {
+                  key: 'syncExams' as const,
+                  title: '同步考试安排',
+                  sub: '自动写入考试时间、考场地点与座号，并接入原生精准闹钟提醒',
+                  value: draft.school?.syncExams ?? true,
+                },
+                {
+                  key: 'syncHomework' as const,
+                  title: '同步思源学堂作业 DDL',
+                  sub: '自动导入未提交作业与测试截止时间，提交后自动勾选完成',
+                  value: draft.school?.syncHomework ?? true,
+                },
+                {
+                  key: 'autoSyncOnOpen' as const,
+                  title: '打开 App 时自动静默同步（6 小时间隔）',
+                  sub: '不启后台常驻服务，仅在打开 App 且距上次超过 6 小时时拉取',
+                  value: draft.school?.autoSyncOnOpen ?? true,
+                },
+              ].map((row) => (
+                <div key={row.key} className="m3-setting-row">
+                  <div className="m3-setting-copy">
+                    <span className="m3-setting-title">{row.title}</span>
+                    <span className="m3-setting-sub">{row.sub}</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={row.value}
+                    className={`m3-switch ${row.value ? 'on' : ''}`}
+                    onClick={() => {
+                      const next: AppSettings = {
+                        ...draft,
+                        school: {
+                          enabled: draft.school?.enabled ?? false,
+                          autoSyncOnOpen: draft.school?.autoSyncOnOpen ?? true,
+                          syncExams: draft.school?.syncExams ?? true,
+                          syncHomework: draft.school?.syncHomework ?? true,
+                          lastSyncedAt: draft.school?.lastSyncedAt,
+                          lastSyncSummary: draft.school?.lastSyncSummary,
+                          [row.key]: !row.value,
+                        },
+                      };
+                      setDraft(next);
+                      onSaveSettings(next);
+                    }}
+                  >
+                    <span className="m3-switch-thumb">
+                      {row.value && <Check size={12} strokeWidth={3} />}
+                    </span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="m3-action-bar">
+            <button
+              type="button"
+              className="m3-btn-primary"
+              style={{ flex: 1 }}
+              disabled={isSyncingSchool || !schoolStatus?.authenticated}
+              onClick={() => void onSyncSchoolNow()}
+            >
+              {isSyncingSchool ? <Loader2 size={15} className="spin" /> : <RefreshCw size={15} />}
+              立即同步考试与作业
+            </button>
+            {schoolStatus?.authenticated && (
+              <button
+                type="button"
+                className="m3-btn-tonal compact"
+                onClick={async () => {
+                  try {
+                    const res = await logoutSchoolAccount(draft.mailbox);
+                    setSchoolFeedback({ ok: res.ok, message: res.message || '已退出登录' });
+                    await refreshSchoolStatusNow();
+                  } catch (err) {
+                    setSchoolFeedback({
+                      ok: false,
+                      message: err instanceof Error ? err.message : String(err),
+                    });
+                  }
+                }}
+              >
+                <LogOut size={15} />
+                退出
+              </button>
+            )}
+          </div>
+
+          {schoolFeedback && (
+            <div className={`m3-inline-feedback ${schoolFeedback.ok ? 'ok' : 'err'}`}>
+              {schoolFeedback.message}
+            </div>
+          )}
+
+          <div className="m3-group-footer">
+            使用方式：在电脑双击「电脑桥接助手.bat」选择「[4] 启动/配置岱宗盒子校园接口」即可自动拉取并启动本机 dzhz :server（127.0.0.1:8123）。登录后不仅能一键同步考试和思源学堂作业，还能直接在内置 DS 里问“我明天有什么课 / 这周有哪些作业 / 最近成绩 / 哪里有空教室”。
+          </div>
         </div>
       )}
     </SheetDialog>
