@@ -111,38 +111,51 @@ if (fs.existsSync(gradlePropsPath)) {
   }
 }
 
-// 4. Patch AndroidManifest.xml with Share Intent filters + ExactReminderReceiver
+// 4. Deterministically write complete AndroidManifest.xml (idempotent, never corrupts MainActivity)
 const manifestPath = path.join(srcMain, 'AndroidManifest.xml');
-let manifest = fs.readFileSync(manifestPath, 'utf8');
+const manifest = `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-// Remove previously injected widget receiver if present
-if (manifest.includes('UrgentItemsWidgetProvider')) {
-  manifest = manifest.replace(/\s*<receiver[\s\S]*?UrgentItemsWidgetProvider[\s\S]*?<\/receiver>/g, '');
-}
+    <application
+        android:allowBackup="true"
+        android:usesCleartextTraffic="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
 
-if (!manifest.includes('android.intent.action.SEND')) {
-  const shareFilters = `
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation"
+            android:name=".MainActivity"
+            android:label="@string/title_activity_main"
+            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:launchMode="singleTask"
+            android:exported="true">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
+
             <intent-filter>
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
-        </activity>`;
-  manifest = manifest.replace('</activity>', shareFilters);
-}
 
-if (!manifest.includes('android.intent.action.VIEW" />\n                <category android:name="android.intent.category.DEFAULT" />\n                <category android:name="android.intent.category.BROWSABLE" />\n                <data android:scheme="content"')) {
-  const viewFilters = `
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -161,11 +174,8 @@ if (!manifest.includes('android.intent.action.VIEW" />\n                <categor
                 <data android:mimeType="application/vnd.ms-powerpoint" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
-        </activity>`;
-  manifest = manifest.replace('</activity>', viewFilters);
-}
+        </activity>
 
-const reminderPopupActivityBlock = `
         <activity
             android:name=".ReminderPopupActivity"
             android:exported="false"
@@ -174,18 +184,18 @@ const reminderPopupActivityBlock = `
             android:excludeFromRecents="true"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|uiMode" />`;
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|uiMode" />
 
-if (manifest.includes('ReminderPopupActivity')) {
-  manifest = manifest.replace(
-    /<activity[\s\S]*?ReminderPopupActivity[\s\S]*?\/>/,
-    reminderPopupActivityBlock.trim()
-  );
-} else {
-  manifest = manifest.replace('</application>', `${reminderPopupActivityBlock}\n    </application>`);
-}
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="\${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
 
-const reminderReceiverBlock = `
         <receiver
             android:name=".ExactReminderReceiver"
             android:exported="false">
@@ -195,43 +205,21 @@ const reminderReceiverBlock = `
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
-        </receiver>`;
+        </receiver>
+    </application>
 
-if (manifest.includes('ExactReminderReceiver')) {
-  manifest = manifest.replace(
-    /<receiver[\s\S]*?ExactReminderReceiver[\s\S]*?<\/receiver>/,
-    reminderReceiverBlock.trim()
-  );
-} else {
-  manifest = manifest.replace('</application>', `${reminderReceiverBlock}\n    </application>`);
-}
-
-const requiredPermissions = [
-  'android.permission.POST_NOTIFICATIONS',
-  'android.permission.SCHEDULE_EXACT_ALARM',
-  'android.permission.USE_EXACT_ALARM',
-  'android.permission.USE_FULL_SCREEN_INTENT',
-  'android.permission.SYSTEM_ALERT_WINDOW',
-  'android.permission.WAKE_LOCK',
-  'android.permission.RECEIVE_BOOT_COMPLETED',
-  'android.permission.VIBRATE',
-];
-
-for (const perm of requiredPermissions) {
-  if (!manifest.includes(perm)) {
-    manifest = manifest.replace(
-      '<uses-permission android:name="android.permission.INTERNET" />',
-      `<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="${perm}" />`
-    );
-  }
-}
-
-if (!manifest.includes('usesCleartextTraffic')) {
-  manifest = manifest.replace(
-    'android:allowBackup="true"',
-    'android:allowBackup="true"\n        android:usesCleartextTraffic="true"'
-  );
-}
+    <!-- Permissions -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+</manifest>
+`;
 
 fs.writeFileSync(manifestPath, manifest, 'utf8');
-console.log('[sync-android-native] 已注入系统分享菜单、精准闹钟提醒与 Task 图标配置');
+console.log('[sync-android-native] 已写入完整 AndroidManifest.xml（含 MainActivity、分享菜单、精准闹钟与底部弹窗）');
