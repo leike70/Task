@@ -101,12 +101,23 @@ export interface DsPendingAction {
   payload: Record<string, unknown>;
 }
 
+export interface ChatFileAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  /** Compact UI badge label e.g. "PDF · 3 页" / "Word · 1.2k 字" */
+  summary: string;
+  /** Extracted plain text sent to LLM behind the scenes (not dumped into visible bubble) */
+  extractedText?: string;
+}
+
 export interface ChatMessage {
   id: string;
   channel: ChatChannel;
   role: 'user' | 'assistant';
   text: string;
   attachments?: IntakeAttachment[];
+  files?: ChatFileAttachment[];
   createdAt: string;
   status?: 'sending' | 'queued' | 'running' | 'done' | 'error';
   dispatchId?: string;

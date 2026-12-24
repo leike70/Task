@@ -3078,6 +3078,108 @@ dialog.sheet-dialog::backdrop {
   pointer-events: none;
 }
 
+/* Chat File Chips & Bubble File Cards */
+.chat-file-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 0;
+}
+
+.chat-file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  padding: 7px 9px 7px 11px;
+  border-radius: 14px;
+  background: var(--md-surface-lowest);
+  border: 1px solid var(--outline-subtle);
+  box-shadow: var(--shadow-card);
+  flex-shrink: 0;
+}
+
+.chat-file-chip-ico {
+  color: var(--chat-accent);
+  flex-shrink: 0;
+}
+
+.chat-file-chip-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.chat-file-chip-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-file-chip-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-file-chip-remove {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  background: var(--md-surface-low);
+  flex-shrink: 0;
+}
+
+.chat-bubble-files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.chat-bubble-file-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.chat-bubble-file-ico {
+  flex-shrink: 0;
+  opacity: 0.92;
+}
+
+.chat-bubble-file-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.chat-bubble-file-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-bubble-file-sub {
+  font-size: 11px;
+  opacity: 0.85;
+}
+
 .chat-att-strip {
   display: flex;
   gap: 8px;

@@ -1,6 +1,7 @@
 package com.shixiang.flow
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -13,6 +14,7 @@ import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import org.json.JSONArray
@@ -78,6 +80,62 @@ class ExactReminderReceiver : BroadcastReceiver() {
             }
         }
 
+        fun canDrawOverlays(context: Context): Boolean {
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
+        }
+
+        fun isAppInForeground(context: Context): Boolean {
+            return try {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+                val processes = am.runningAppProcesses ?: return false
+                processes.any {
+                    it.processName == context.packageName &&
+                        it.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+                }
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        fun buildPopupIntent(
+            context: Context,
+            id: Int,
+            title: String,
+            body: String,
+            itemId: String? = null
+        ): Intent {
+            return Intent(context, ReminderPopupActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
+                putExtra(EXTRA_NOTIF_ID, id)
+                putExtra(EXTRA_TITLE, title)
+                putExtra(EXTRA_BODY, body)
+                if (!itemId.isNullOrBlank()) {
+                    putExtra(EXTRA_ITEM_ID, itemId)
+                }
+            }
+        }
+
+        fun launchPopupIfAllowed(
+            context: Context,
+            id: Int,
+            title: String,
+            body: String,
+            itemId: String? = null
+        ): Boolean {
+            if (!isAppInForeground(context) && !canDrawOverlays(context)) {
+                return false
+            }
+            return try {
+                val popupIntent = buildPopupIntent(context, id, title, body, itemId)
+                context.startActivity(popupIntent)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         @SuppressLint("MissingPermission")
         fun showNotificationNow(
             context: Context,
@@ -88,44 +146,57 @@ class ExactReminderReceiver : BroadcastReceiver() {
         ): Boolean {
             ensureChannel(context)
             val nmCompat = NotificationManagerCompat.from(context)
-            if (!nmCompat.areNotificationsEnabled()) {
-                return false
-            }
+            val notificationsAllowed = nmCompat.areNotificationsEnabled()
 
-            val launchIntent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                if (!itemId.isNullOrBlank()) {
-                    putExtra(EXTRA_ITEM_ID, itemId)
-                }
-            }
-            val contentPending = PendingIntent.getActivity(
+            val popupIntent = buildPopupIntent(context, id, title, body, itemId)
+            val popupPending = PendingIntent.getActivity(
                 context,
-                id,
-                launchIntent,
+                id + 2_000_000,
+                popupIntent,
                 pendingFlags()
             )
 
-            val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_shixiang)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setDefaults(NotificationCompat.DEFAULT_ALL)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setAutoCancel(true)
-                .setWhen(System.currentTimeMillis())
-                .setShowWhen(true)
-                .setContentIntent(contentPending)
-                .build()
+            var notified = false
+            if (notificationsAllowed) {
+                val launchIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    if (!itemId.isNullOrBlank()) {
+                        putExtra(EXTRA_ITEM_ID, itemId)
+                    }
+                }
+                val contentPending = PendingIntent.getActivity(
+                    context,
+                    id,
+                    launchIntent,
+                    pendingFlags()
+                )
 
-            return try {
-                nmCompat.notify(id, notification)
-                true
-            } catch (_: SecurityException) {
-                false
+                val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_stat_shixiang)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                    .setPriority(NotificationCompat.PRIORITY_MAX)
+                    .setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setDefaults(NotificationCompat.DEFAULT_ALL)
+                    .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                    .setAutoCancel(true)
+                    .setWhen(System.currentTimeMillis())
+                    .setShowWhen(true)
+                    .setContentIntent(contentPending)
+                    .setFullScreenIntent(popupPending, true)
+                    .build()
+
+                notified = try {
+                    nmCompat.notify(id, notification)
+                    true
+                } catch (_: SecurityException) {
+                    false
+                }
             }
+
+            val popupLaunched = launchPopupIfAllowed(context, id, title, body, itemId)
+            return notified || popupLaunched
         }
 
         fun canUseExactAlarm(context: Context): Boolean {

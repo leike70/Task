@@ -42,6 +42,7 @@ import {
   getSystemClockSnapshot,
   openSystemExactAlarmSettings,
   openSystemNotificationSettings,
+  openSystemOverlaySettings,
   sendInstantTestNotification,
   sendTestNotificationNow,
   type NotificationDiagnostics,
@@ -1138,8 +1139,10 @@ export function SettingsSheet({
               </div>
               <div className="m3-dsh-hero-sub">
                 {!notifDiag?.native
-                  ? '在 Android 手机端安装后自动启用高优先级横幅弹窗'
-                  : `系统时钟 ${systemClockText || '同步中…'} · AlarmClock 最高精度`}
+                  ? '在 Android 手机端安装后自动启用底部弹窗与高优先级通知'
+                  : `系统时钟 ${systemClockText || '同步中…'} · 底部弹窗${
+                      notifDiag.canDrawOverlays ? '已全场景就绪' : '（未开悬浮窗仅前台/锁屏弹出）'
+                    }`}
               </div>
             </div>
           </div>
@@ -1227,7 +1230,7 @@ export function SettingsSheet({
               }}
             >
               {sendingInstantNotif ? <Loader2 size={15} className="spin" /> : <Zap size={15} />}
-              立即弹出通知（点击即弹）
+              立即弹出提醒（通知 + 底部滑入弹窗）
             </button>
 
             <button
@@ -1248,7 +1251,18 @@ export function SettingsSheet({
               }}
             >
               {sendingTestNotif ? <Loader2 size={15} className="spin" /> : <Bell size={15} />}
-              5 秒精准闹钟测试（按手机系统时间）
+              5 秒精准闹钟测试（通知 + 底部弹窗）
+            </button>
+
+            <button
+              type="button"
+              className="m3-btn-tonal"
+              onClick={() => void openSystemOverlaySettings()}
+            >
+              <ShieldCheck size={15} />
+              {notifDiag?.canDrawOverlays
+                ? '后台底部弹窗权限（悬浮窗已开启）'
+                : '开启后台底部弹窗权限（允许显示在其他应用上层）'}
             </button>
 
             <div className="m3-action-bar">
@@ -1270,7 +1284,7 @@ export function SettingsSheet({
               </button>
             </div>
             <div className="m3-group-footer">
-              若手机开启了激进省电策略（如小米/华为/OPPO），建议在系统设置中开启「横幅通知」与「允许后台高耗电/自启动」，确保锁屏准点弹出。
+              开启「悬浮窗（显示在其他应用上层）」后，即使你在刷别的 App，到点也会从屏幕底部丝滑弹出提醒卡片；若手机开启了激进省电策略，建议同时开启允许后台自启动。
             </div>
           </div>
         </div>

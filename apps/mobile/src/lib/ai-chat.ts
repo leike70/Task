@@ -2,6 +2,7 @@ import {
   classifyItemBucket,
   createId,
   type AppSettings,
+  type ChatFileAttachment,
   type ChatMessage,
   type DsPendingAction,
   type IntakeAttachment,
@@ -477,10 +478,31 @@ function extractUrlsFromText(text: string): string[] {
   return [...new Set(matches.map(normalizeUrl))].slice(0, 2);
 }
 
+function formatAttachedFilesForPrompt(
+  files: ChatFileAttachment[] | undefined,
+  maxCharsPerFile: number
+): string {
+  if (!files || files.length === 0) return '';
+  return files
+    .map((f) => {
+      const body = f.extractedText?.trim();
+      if (!body) {
+        return `【附件文件：${f.name}（${f.summary}）】`;
+      }
+      const clipped =
+        body.length > maxCharsPerFile
+          ? `${body.slice(0, maxCharsPerFile)}\n…（历史上下文已截断）`
+          : body;
+      return `【附件文件：${f.name}（${f.summary}）】\n${clipped}`;
+    })
+    .join('\n\n');
+}
+
 export async function sendBuiltInDsChat(params: {
   history: ChatMessage[];
   userText: string;
   attachments?: IntakeAttachment[];
+  files?: ChatFileAttachment[];
   apiConfig: AppSettings['api'];
   mailboxConfig?: AppSettings['mailbox'];
   userProfile?: UserProfile;
@@ -494,6 +516,7 @@ export async function sendBuiltInDsChat(params: {
     history,
     userText,
     attachments = [],
+    files = [],
     apiConfig,
     mailboxConfig,
     userProfile,
@@ -553,19 +576,40 @@ export async function sendBuiltInDsChat(params: {
     .join('\n');
 
   const recent: ApiMessage[] = history
-    .filter((m) => m.status !== 'error' && m.text.trim().length > 0)
+    .filter(
+      (m) =>
+        m.status !== 'error' &&
+        (m.text.trim().length > 0 || (m.files && m.files.length > 0))
+    )
     .slice(-12)
-    .map((m) => ({
-      role: m.role,
-      content: m.text,
-    }));
+    .map((m) => {
+      const filesBlock = formatAttachedFilesForPrompt(m.files, 4000);
+      const merged = [m.text.trim(), filesBlock].filter(Boolean).join('\n\n');
+      return {
+        role: m.role,
+        content: merged,
+      };
+    });
+
+  const currentFilesBlock = formatAttachedFilesForPrompt(files, 22_000);
+  const combinedUserText = [
+    userText.trim() ||
+      (files.length > 0
+        ? '请结合我的个人信息，查看并分析这些附件文件的内容：'
+        : attachments.length > 0
+          ? '请帮我查看并解读这些图片内容。'
+          : ''),
+    currentFilesBlock,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 
   let userContent: string | ContentPart[];
   if (attachments.length > 0) {
     const parts: ContentPart[] = [
       {
         type: 'text',
-        text: userText.trim() || '请帮我查看并解读这些图片内容。',
+        text: combinedUserText || '请帮我查看并解读这些图片内容。',
       },
       ...attachments.map((img): ContentPart => ({
         type: 'image_url',
@@ -574,7 +618,7 @@ export async function sendBuiltInDsChat(params: {
     ];
     userContent = parts;
   } else {
-    userContent = userText.trim();
+    userContent = combinedUserText;
   }
 
   const messages: ApiMessage[] = [

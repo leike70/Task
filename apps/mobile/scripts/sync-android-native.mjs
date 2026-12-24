@@ -165,6 +165,26 @@ if (!manifest.includes('android.intent.action.VIEW" />\n                <categor
   manifest = manifest.replace('</activity>', viewFilters);
 }
 
+const reminderPopupActivityBlock = `
+        <activity
+            android:name=".ReminderPopupActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Task.ReminderPopup"
+            android:launchMode="singleTop"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|uiMode" />`;
+
+if (manifest.includes('ReminderPopupActivity')) {
+  manifest = manifest.replace(
+    /<activity[\s\S]*?ReminderPopupActivity[\s\S]*?\/>/,
+    reminderPopupActivityBlock.trim()
+  );
+} else {
+  manifest = manifest.replace('</application>', `${reminderPopupActivityBlock}\n    </application>`);
+}
+
 const reminderReceiverBlock = `
         <receiver
             android:name=".ExactReminderReceiver"
@@ -190,6 +210,8 @@ const requiredPermissions = [
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.SCHEDULE_EXACT_ALARM',
   'android.permission.USE_EXACT_ALARM',
+  'android.permission.USE_FULL_SCREEN_INTENT',
+  'android.permission.SYSTEM_ALERT_WINDOW',
   'android.permission.WAKE_LOCK',
   'android.permission.RECEIVE_BOOT_COMPLETED',
   'android.permission.VIBRATE',

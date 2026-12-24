@@ -9,17 +9,27 @@ import {
 } from '@shixiang/shared';
 import { extractItemHighlights, formatItemTimeDisplay } from './format';
 
+export interface PickedChatFilePayload {
+  fileName: string;
+  mimeType: string;
+  summary: string;
+  extractedText?: string;
+  images?: Array<{ name: string; mimeType: string; dataUrl: string }>;
+}
+
 export interface SharedIntentPayload {
   target?: 'capture' | 'ds_chat';
   fileName?: string;
   text?: string;
   images?: Array<{ name: string; mimeType: string; dataUrl: string }>;
+  files?: PickedChatFilePayload[];
 }
 
 export interface NotificationDiagnostics {
   native: boolean;
   notificationsEnabled: boolean;
   canScheduleExactAlarms: boolean;
+  canDrawOverlays: boolean;
   pendingCount: number;
   sdkInt?: number;
   systemNowMs?: number;
@@ -47,6 +57,7 @@ interface WidgetBridgePluginInterface {
   getNotificationDiagnostics(): Promise<{
     notificationsEnabled: boolean;
     canScheduleExactAlarms: boolean;
+    canDrawOverlays?: boolean;
     sdkInt: number;
     systemNowMs?: number;
     timeZone?: string;
@@ -54,6 +65,11 @@ interface WidgetBridgePluginInterface {
   }>;
   openNotificationSettings(): Promise<void>;
   openExactAlarmSettings(): Promise<void>;
+  openOverlaySettings(): Promise<void>;
+  pickChatFiles(): Promise<{
+    cancelled?: boolean;
+    files?: PickedChatFilePayload[];
+  }>;
 }
 
 const WidgetBridge = registerPlugin<WidgetBridgePluginInterface>('WidgetBridge');
@@ -107,7 +123,12 @@ export async function consumePendingAndroidShare(): Promise<SharedIntentPayload 
   if (!Capacitor.isNativePlatform()) return null;
   try {
     const res = await WidgetBridge.consumePendingShare();
-    if (res && (res.text || (res.images && res.images.length > 0))) {
+    if (
+      res &&
+      (res.text ||
+        (res.images && res.images.length > 0) ||
+        (res.files && res.files.length > 0))
+    ) {
       return res;
     }
   } catch {
@@ -264,6 +285,7 @@ export async function getNotificationDiagnostics(): Promise<NotificationDiagnost
       native: false,
       notificationsEnabled: false,
       canScheduleExactAlarms: false,
+      canDrawOverlays: false,
       pendingCount: 0,
       systemNowMs: Date.now(),
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Local',
@@ -276,6 +298,7 @@ export async function getNotificationDiagnostics(): Promise<NotificationDiagnost
       native: true,
       notificationsEnabled: Boolean(diag.notificationsEnabled),
       canScheduleExactAlarms: Boolean(diag.canScheduleExactAlarms),
+      canDrawOverlays: Boolean(diag.canDrawOverlays),
       pendingCount: diag.nativePendingCount ?? 0,
       sdkInt: diag.sdkInt,
       systemNowMs: diag.systemNowMs ?? Date.now(),
@@ -286,6 +309,7 @@ export async function getNotificationDiagnostics(): Promise<NotificationDiagnost
       native: true,
       notificationsEnabled: false,
       canScheduleExactAlarms: false,
+      canDrawOverlays: false,
       pendingCount: 0,
       systemNowMs: Date.now(),
     };
@@ -382,6 +406,33 @@ export async function openSystemExactAlarmSettings(): Promise<void> {
   } catch {
     // ignore
   }
+}
+
+export async function openSystemOverlaySettings(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await WidgetBridge.openOverlaySettings();
+  } catch {
+    // ignore
+  }
+}
+
+export function isNativeAndroidPlatform(): boolean {
+  return Capacitor.isNativePlatform();
+}
+
+export async function pickNativeChatFiles(): Promise<{
+  cancelled: boolean;
+  files: PickedChatFilePayload[];
+}> {
+  if (!Capacitor.isNativePlatform()) {
+    return { cancelled: true, files: [] };
+  }
+  const res = await WidgetBridge.pickChatFiles();
+  return {
+    cancelled: Boolean(res?.cancelled),
+    files: Array.isArray(res?.files) ? res.files : [],
+  };
 }
 
 export function subscribeNotificationTap(onTapItemId: (itemId: string) => void): () => void {

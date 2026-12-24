@@ -7,6 +7,7 @@ import {
   reconcileCandidates,
   type AppSettings,
   type BridgeHeartbeat,
+  type ChatFileAttachment,
   type ChatMessage,
   type DispatchPermission,
   type DispatchRecord,
@@ -721,19 +722,26 @@ export function useAppStore() {
     async (params: {
       text: string;
       attachments?: IntakeAttachment[];
+      files?: ChatFileAttachment[];
       includeTaskContext: boolean;
     }) => {
       const cleanText = params.text.trim();
       const attachments = params.attachments ?? [];
-      if (!cleanText && attachments.length === 0) return;
+      const files = params.files ?? [];
+      if (!cleanText && attachments.length === 0 && files.length === 0) return;
 
       const nowIso = new Date().toISOString();
+      const fallbackLabel =
+        files.length > 0
+          ? `请分析我发送的 ${files.length} 份文件`
+          : `（发送了 ${attachments.length} 张图片）`;
       const userMsg: ChatMessage = {
         id: createId('msg'),
         channel: 'ds',
         role: 'user',
-        text: cleanText || `（发送了 ${attachments.length} 张图片）`,
+        text: cleanText || fallbackLabel,
         attachments: attachments.length > 0 ? attachments : undefined,
+        files: files.length > 0 ? files : undefined,
         createdAt: nowIso,
         status: 'done',
       };
@@ -762,6 +770,7 @@ export function useAppStore() {
           history: historySnapshot,
           userText: cleanText,
           attachments,
+          files,
           apiConfig: settings.api,
           existingItems: itemsRef.current,
           includeTaskContext: params.includeTaskContext,

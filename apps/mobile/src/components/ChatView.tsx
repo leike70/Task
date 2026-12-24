@@ -6,12 +6,14 @@ import {
   Bot,
   Check,
   Copy,
+  FileText,
   Globe,
   GraduationCap,
   History,
   ImagePlus,
   Laptop,
   Loader2,
+  Paperclip,
   Pencil,
   PlusCircle,
   RotateCcw,
@@ -27,14 +29,20 @@ import {
   createId,
   type BridgeHeartbeat,
   type ChatChannel,
+  type ChatFileAttachment,
   type ChatMessage,
   type DispatchPermission,
   type DsPendingAction,
   type IntakeAttachment,
 } from '@shixiang/shared';
 import { compressImageFile } from '../lib/ai-intake';
+import { normalizePickedNativeFiles, parseWebChatFiles } from '../lib/file-parser';
 import { formatTimeClock } from '../lib/format';
-import type { SharedIntentPayload } from '../lib/native-bridge';
+import {
+  isNativeAndroidPlatform,
+  pickNativeChatFiles,
+  type SharedIntentPayload,
+} from '../lib/native-bridge';
 
 interface ChatViewProps {
   dsMessages: ChatMessage[];
@@ -54,6 +62,7 @@ interface ChatViewProps {
   onSendDs: (params: {
     text: string;
     attachments?: IntakeAttachment[];
+    files?: ChatFileAttachment[];
     includeTaskContext: boolean;
   }) => Promise<void>;
   onSendDsh: (params: {
@@ -366,6 +375,8 @@ export function ChatView({
   const [channel, setChannel] = useState<ChatChannel>('ds');
   const [inputText, setInputText] = useState('');
   const [attachments, setAttachments] = useState<IntakeAttachment[]>([]);
+  const [attachedFiles, setAttachedFiles] = useState<ChatFileAttachment[]>([]);
+  const [pickingFiles, setPickingFiles] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null);
@@ -373,6 +384,7 @@ export function ChatView({
 
   const composerId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const streamRef = useRef<HTMLDivElement>(null);
   const scrollEndRef = useRef<HTMLDivElement>(null);
@@ -391,9 +403,17 @@ export function ChatView({
     if (incomingDsFile.text) {
       setInputText(incomingDsFile.text);
     }
-    if (incomingDsFile.images && incomingDsFile.images.length > 0) {
+    if (incomingDsFile.files && incomingDsFile.files.length > 0) {
+      const normalized = normalizePickedNativeFiles(incomingDsFile.files);
+      if (normalized.files.length > 0) {
+        setAttachedFiles((prev) => [...prev, ...normalized.files].slice(0, 4));
+      }
+      if (normalized.images.length > 0) {
+        setAttachments((prev) => [...prev, ...normalized.images].slice(0, 6));
+      }
+    } else if (incomingDsFile.images && incomingDsFile.images.length > 0) {
       setAttachments(
-        incomingDsFile.images.slice(0, 4).map((img) => ({
+        incomingDsFile.images.slice(0, 6).map((img) => ({
           id: createId('att'),
           name: img.name,
           mimeType: img.mimeType,
@@ -434,21 +454,76 @@ export function ChatView({
     for (const file of Array.from(files).slice(0, 4)) {
       next.push(await compressImageFile(file));
     }
-    setAttachments((prev) => [...prev, ...next].slice(0, 4));
+    setAttachments((prev) => [...prev, ...next].slice(0, 6));
+  };
+
+  const handlePickDocuments = async () => {
+    if (pickingFiles) return;
+    if (isNativeAndroidPlatform()) {
+      setPickingFiles(true);
+      try {
+        const res = await pickNativeChatFiles();
+        if (!res.cancelled && res.files.length > 0) {
+          const normalized = normalizePickedNativeFiles(res.files);
+          if (normalized.files.length > 0) {
+            setAttachedFiles((prev) => [...prev, ...normalized.files].slice(0, 4));
+          }
+          if (normalized.images.length > 0) {
+            setAttachments((prev) => [...prev, ...normalized.images].slice(0, 6));
+          }
+          const totalCount = normalized.files.length + normalized.images.length;
+          if (totalCount > 0) {
+            onCopyNotice(`已载入 ${totalCount} 个文件，可直接发送给内置 DS`);
+          }
+        }
+      } catch (err) {
+        onCopyNotice(`读取文件失败：${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        setPickingFiles(false);
+      }
+      return;
+    }
+    docInputRef.current?.click();
+  };
+
+  const handleWebDocumentsSelected = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setPickingFiles(true);
+    try {
+      const parsed = await parseWebChatFiles(fileList);
+      if (parsed.files.length > 0) {
+        setAttachedFiles((prev) => [...prev, ...parsed.files].slice(0, 4));
+      }
+      if (parsed.images.length > 0) {
+        setAttachments((prev) => [...prev, ...parsed.images].slice(0, 6));
+      }
+      const totalCount = parsed.files.length + parsed.images.length;
+      if (totalCount > 0) {
+        onCopyNotice(`已载入 ${totalCount} 个文件，可直接发送给内置 DS`);
+      }
+    } catch (err) {
+      onCopyNotice(`解析文件失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setPickingFiles(false);
+    }
   };
 
   const handleSend = async (overrideText?: string) => {
     const text = (overrideText ?? inputText).trim();
-    if ((!text && attachments.length === 0) || submitting) return;
+    const hasFiles = channel === 'ds' && attachedFiles.length > 0;
+    if ((!text && attachments.length === 0 && !hasFiles) || submitting) return;
     setSubmitting(true);
     const pendingAtts = attachments;
+    const pendingFiles = channel === 'ds' ? attachedFiles : [];
     if (!overrideText) setInputText('');
     setAttachments([]);
+    if (channel === 'ds') setAttachedFiles([]);
     try {
       if (channel === 'ds') {
         await onSendDs({
           text,
           attachments: pendingAtts,
+          files: pendingFiles,
           includeTaskContext,
         });
       } else {
@@ -646,6 +721,19 @@ export function ChatView({
                 <div key={msg.id} className="m3-bubble-row is-user">
                   <div className="m3-user-col">
                     <div className="m3-bubble user">
+                      {msg.files && msg.files.length > 0 && (
+                        <div className="chat-bubble-files">
+                          {msg.files.map((file) => (
+                            <div key={file.id} className="chat-bubble-file-card">
+                              <FileText size={14} className="chat-bubble-file-ico" />
+                              <div className="chat-bubble-file-meta">
+                                <span className="chat-bubble-file-name">{file.name}</span>
+                                <span className="chat-bubble-file-sub">{file.summary}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {msg.attachments && msg.attachments.length > 0 && (
                         <div className="chat-bubble-images">
                           {msg.attachments.map((att) => (
@@ -899,6 +987,30 @@ export function ChatView({
           void handleSend();
         }}
       >
+        {channel === 'ds' && attachedFiles.length > 0 && (
+          <div className="chat-file-strip">
+            {attachedFiles.map((file) => (
+              <div key={file.id} className="chat-file-chip">
+                <FileText size={15} className="chat-file-chip-ico" />
+                <div className="chat-file-chip-body">
+                  <span className="chat-file-chip-name">{file.name}</span>
+                  <span className="chat-file-chip-sub">{file.summary}</span>
+                </div>
+                <button
+                  type="button"
+                  className="chat-file-chip-remove"
+                  onClick={() =>
+                    setAttachedFiles((prev) => prev.filter((f) => f.id !== file.id))
+                  }
+                  aria-label={`移除文件 ${file.name}`}
+                >
+                  <X size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         {attachments.length > 0 && (
           <div className="chat-att-strip">
             {attachments.map((att) => (
@@ -918,11 +1030,37 @@ export function ChatView({
         )}
 
         <div className="m3-composer-pill">
+          {channel === 'ds' && (
+            <>
+              <button
+                type="button"
+                className="m3-composer-icon"
+                onClick={() => void handlePickDocuments()}
+                disabled={pickingFiles}
+                aria-label="添加文件（PDF / Office / 文本）"
+                title="添加文件（PDF / Word / Excel / PPT / 文本）"
+              >
+                {pickingFiles ? <Loader2 size={18} className="spin" /> : <Paperclip size={18} />}
+              </button>
+              <input
+                ref={docInputRef}
+                type="file"
+                accept="image/*,.pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.json,.log,.xml,.html,.htm"
+                multiple
+                hidden
+                onChange={(e) => {
+                  void handleWebDocumentsSelected(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </>
+          )}
           <button
             type="button"
             className="m3-composer-icon"
             onClick={() => fileInputRef.current?.click()}
             aria-label="添加图片"
+            title="添加图片"
           >
             <ImagePlus size={19} />
           </button>
@@ -948,7 +1086,7 @@ export function ChatView({
             rows={1}
             placeholder={
               channel === 'ds'
-                ? '问点什么、贴网址，或直接让我帮你排日程…'
+                ? '问点什么、发文件/图片，或直接让我帮你排日程…'
                 : '给电脑版 DSH 下达指令…'
             }
             value={inputText}
@@ -978,7 +1116,12 @@ export function ChatView({
             <button
               type="submit"
               className="m3-composer-send"
-              disabled={submitting || (!inputText.trim() && attachments.length === 0)}
+              disabled={
+                submitting ||
+                (!inputText.trim() &&
+                  attachments.length === 0 &&
+                  !(channel === 'ds' && attachedFiles.length > 0))
+              }
               aria-label="发送"
             >
               {submitting ? <Loader2 size={17} className="spin" /> : <ArrowUp size={18} strokeWidth={2.5} />}
