@@ -11,6 +11,9 @@ import { startWindowsTray, type TrayController } from './tray.ts';
 import { tryStartFreeDirectTunnel, type DirectTunnelHandle } from './tunnel.ts';
 
 const GIST_FILENAME = 'shixiang-mailbox.json';
+const REMOTE_FETCH_TIMEOUT_MS = 15_000;
+const GIST_EFFECTIVE_HEARTBEAT_MS = 360_000; // 6 min: safely under mobile 15-min TTL while well below GitHub write limits
+const WAKE_JUMP_THRESHOLD_MS = 30_000;
 
 interface GistBlob {
   dispatches: DispatchRecord[];
@@ -29,6 +32,7 @@ function createHttpTransport(config: BridgeConfig): MailboxTransport {
     const base = config.mailboxUrl.replace(/\/+$/, '');
     const res = await fetch(`${base}${endpoint}`, {
       ...init,
+      signal: init?.signal ?? AbortSignal.timeout(REMOTE_FETCH_TIMEOUT_MS),
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.token}`,
@@ -95,6 +99,7 @@ function createGistTransport(config: BridgeConfig): MailboxTransport {
     const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
       headers: reqHeaders,
       cache: 'no-store',
+      signal: AbortSignal.timeout(REMOTE_FETCH_TIMEOUT_MS),
     });
     if (res.status === 304 && cachedBlob) {
       return cachedBlob;
@@ -133,6 +138,7 @@ function createGistTransport(config: BridgeConfig): MailboxTransport {
     const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
       method: 'PATCH',
       headers,
+      signal: AbortSignal.timeout(REMOTE_FETCH_TIMEOUT_MS),
       body: JSON.stringify({
         files: {
           [GIST_FILENAME]: { content: JSON.stringify(trimmed, null, 2) },
@@ -254,6 +260,10 @@ export async function runBridgeDaemon(config: BridgeConfig): Promise<void> {
   let currentDispatch: DispatchRecord | null = null;
   let activeAbortController: AbortController | null = null;
   let directTunnel: DirectTunnelHandle | null = null;
+  let heartbeatInFlight = false;
+  let heartbeatFailCount = 0;
+  let heartbeatRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  let tunnelUrlSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
   const handleCancelSignal = (cancelId: string) => {
     if (currentDispatch && currentDispatch.id === cancelId && activeAbortController) {
@@ -262,9 +272,9 @@ export async function runBridgeDaemon(config: BridgeConfig): Promise<void> {
     }
   };
 
-  if (config.mailboxMode === 'gist') {
-    directTunnel = await tryStartFreeDirectTunnel(config.token, handleCancelSignal);
-  }
+  let onShutdown: () => void = () => {
+    process.exit(0);
+  };
 
   const tray: TrayController = config.enableTray
     ? startWindowsTray((cmd) => {
@@ -275,28 +285,33 @@ export async function runBridgeDaemon(config: BridgeConfig): Promise<void> {
         } else if (cmd === 'resume') {
           paused = false;
           appendLog('已恢复接单');
-          tray.setStatus('online', '在线等待派单');
+          tray.setStatus(
+            'online',
+            directTunnel?.isAlive() ? '直连无冷却在线' : '在线等待派单'
+          );
         } else if (cmd === 'quit') {
-          stopped = true;
           appendLog('收到托盘退出指令，正在停止桥接…');
-          process.exit(0);
+          onShutdown();
         }
       })
     : { setStatus() {}, close() {} };
 
-  const buildHeartbeatPayload = () => ({
-    busy: Boolean(currentDispatch),
-    currentDispatchId: currentDispatch?.id,
-    currentDispatchTitle: currentDispatch?.title,
-    hostname,
-    dshVersion: dshVersion ?? 'dsh',
-    ...(directTunnel
-      ? {
-          directTunnelUrl: directTunnel.publicUrl,
-          directTunnelToken: directTunnel.token,
-        }
-      : {}),
-  });
+  const buildHeartbeatPayload = () => {
+    const tunnelAlive = Boolean(directTunnel?.isAlive() && directTunnel.publicUrl);
+    return {
+      busy: Boolean(currentDispatch),
+      currentDispatchId: currentDispatch?.id,
+      currentDispatchTitle: currentDispatch?.title,
+      hostname,
+      dshVersion: dshVersion ?? 'dsh',
+      ...(tunnelAlive && directTunnel
+        ? {
+            directTunnelUrl: directTunnel.publicUrl,
+            directTunnelToken: directTunnel.token,
+          }
+        : {}),
+    };
+  };
 
   const syncLocalTunnelHeartbeat = () => {
     if (!directTunnel) return;
@@ -307,23 +322,72 @@ export async function runBridgeDaemon(config: BridgeConfig): Promise<void> {
     });
   };
 
-  const sendHeartbeat = async () => {
+  const scheduleHeartbeatRetry = () => {
+    if (stopped || heartbeatRetryTimer) return;
+    const delayMs = Math.min(15_000 * Math.pow(2, Math.max(0, heartbeatFailCount - 1)), 120_000);
+    heartbeatRetryTimer = setTimeout(() => {
+      heartbeatRetryTimer = null;
+      if (!stopped) void sendHeartbeat('retry');
+    }, delayMs);
+  };
+
+  const sendHeartbeat = async (reason = 'interval') => {
     syncLocalTunnelHeartbeat();
+    if (heartbeatInFlight || stopped) return;
+    heartbeatInFlight = true;
     try {
       await transport.sendHeartbeat(buildHeartbeatPayload());
+      heartbeatFailCount = 0;
+      if (heartbeatRetryTimer) {
+        clearTimeout(heartbeatRetryTimer);
+        heartbeatRetryTimer = null;
+      }
       if (!currentDispatch) {
         tray.setStatus(
           paused ? 'paused' : 'online',
-          paused ? '已暂停接单' : directTunnel ? '直连无冷却在线' : '在线等待派单'
+          paused
+            ? '已暂停接单'
+            : directTunnel?.isAlive()
+              ? '直连无冷却在线'
+              : '云端信箱在线'
         );
       }
     } catch (err) {
-      appendLog(`心跳上报失败: ${err instanceof Error ? err.message : String(err)}`);
-      if (!directTunnel) {
-        tray.setStatus('offline', '信箱连接异常');
+      heartbeatFailCount += 1;
+      appendLog(
+        `心跳上报失败 (${reason}, 第${heartbeatFailCount}次): ${err instanceof Error ? err.message : String(err)}`
+      );
+      if (!directTunnel?.isAlive()) {
+        tray.setStatus('offline', '信箱连接异常，重试中');
       }
+      scheduleHeartbeatRetry();
+    } finally {
+      heartbeatInFlight = false;
     }
   };
+
+  if (config.mailboxMode === 'gist') {
+    directTunnel = await tryStartFreeDirectTunnel(
+      config.token,
+      handleCancelSignal,
+      (nextUrl) => {
+        if (stopped) return;
+        if (nextUrl) {
+          appendLog(`直连隧道地址已更新，正在同步至云端信箱: ${nextUrl}`);
+        } else {
+          appendLog('直连隧道暂时断开，等待自动重连（期间自动由云端信箱兜底）');
+          if (!currentDispatch && !paused) {
+            tray.setStatus('online', '直连重连中（信箱兜底）');
+          }
+        }
+        if (tunnelUrlSyncTimer) clearTimeout(tunnelUrlSyncTimer);
+        tunnelUrlSyncTimer = setTimeout(() => {
+          tunnelUrlSyncTimer = null;
+          if (!stopped) void sendHeartbeat(nextUrl ? 'tunnel-updated' : 'tunnel-lost');
+        }, 2_000);
+      }
+    );
+  }
 
   const patchDispatch = async (id: string, patch: MailboxDispatchUpdateInput) => {
     try {
@@ -333,29 +397,50 @@ export async function runBridgeDaemon(config: BridgeConfig): Promise<void> {
     }
   };
 
+  const effectiveHeartbeatMs =
+    config.mailboxMode === 'gist'
+      ? Math.min(config.heartbeatIntervalMs, GIST_EFFECTIVE_HEARTBEAT_MS)
+      : config.heartbeatIntervalMs;
+
   const targetDesc =
     config.mailboxMode === 'gist' ? `GitHub Private Gist (${config.gistId})` : config.mailboxUrl;
-  appendLog(`事项清单 DSH 桥接已启动 | 通道: ${targetDesc} | DSH: ${config.dshCommand}`);
-  await sendHeartbeat();
+  appendLog(
+    `事项清单 DSH 桥接已启动 | 通道: ${targetDesc} | 心跳: ${Math.round(effectiveHeartbeatMs / 1000)}s | DSH: ${config.dshCommand}`
+  );
+  await sendHeartbeat('startup');
 
   const hbTimer = setInterval(() => {
-    if (!stopped) void sendHeartbeat();
-  }, config.heartbeatIntervalMs);
+    if (!stopped) void sendHeartbeat('interval');
+  }, effectiveHeartbeatMs);
 
   const shutdown = () => {
+    if (stopped) return;
     stopped = true;
     activeAbortController?.abort();
     clearInterval(hbTimer);
+    if (heartbeatRetryTimer) clearTimeout(heartbeatRetryTimer);
+    if (tunnelUrlSyncTimer) clearTimeout(tunnelUrlSyncTimer);
     directTunnel?.close();
     tray.close();
     process.exit(0);
   };
+  onShutdown = shutdown;
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
   let lastRemotePollAt = 0;
+  let lastLoopTickAt = Date.now();
 
   while (!stopped) {
+    const tickNow = Date.now();
+    const tickGapMs = tickNow - lastLoopTickAt;
+    lastLoopTickAt = tickNow;
+    if (tickGapMs > WAKE_JUMP_THRESHOLD_MS) {
+      appendLog(`检测到系统休眠唤醒（间隔 ${Math.round(tickGapMs / 1000)}s），立即校验隧道并刷新心跳`);
+      void directTunnel?.checkHealthAndRecover('system-wake');
+      void sendHeartbeat('system-wake');
+    }
+
     if (!paused && !currentDispatch) {
       try {
         let fromTunnel = false;
@@ -465,16 +550,20 @@ export async function runBridgeDaemon(config: BridgeConfig): Promise<void> {
             syncLocalTunnelHeartbeat();
             tray.setStatus(
               paused ? 'paused' : 'online',
-              paused ? '已暂停接单' : directTunnel ? '直连无冷却在线' : '在线等待派单'
+              paused
+                ? '已暂停接单'
+                : directTunnel?.isAlive()
+                  ? '直连无冷却在线'
+                  : '云端信箱在线'
             );
             if (!fromTunnel && config.mailboxMode !== 'gist') {
-              await sendHeartbeat();
+              await sendHeartbeat('post-dispatch');
             }
           }
         }
       } catch (err) {
         appendLog(`轮询信箱异常: ${err instanceof Error ? err.message : String(err)}`);
-        if (!directTunnel) {
+        if (!directTunnel?.isAlive()) {
           tray.setStatus('offline', '信箱连接异常');
         }
       }

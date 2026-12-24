@@ -12,11 +12,13 @@ import {
 import { BRIDGE_HOME, appendLog } from './config.ts';
 
 export interface DirectTunnelHandle {
-  publicUrl: string;
-  token: string;
+  readonly publicUrl: string;
+  readonly token: string;
+  isAlive(): boolean;
   setHeartbeat(hb: BridgeHeartbeat): void;
   claimNextDispatch(): DispatchRecord | null;
   patchDispatch(id: string, patch: MailboxDispatchUpdateInput): void;
+  checkHealthAndRecover(reason?: string): Promise<void>;
   close(): void;
 }
 
@@ -26,6 +28,11 @@ const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
+const HEALTH_CHECK_INTERVAL_MS = 45_000;
+const HEALTH_CHECK_TIMEOUT_MS = 8_000;
+const STARTUP_GRACE_MS = 25_000;
+const MAX_CONSECUTIVE_HEALTH_FAILS = 3;
+
 function resolveCloudflaredBinary(): string | null {
   const localBin = path.join(
     BRIDGE_HOME,
@@ -34,6 +41,35 @@ function resolveCloudflaredBinary(): string | null {
   );
   if (fs.existsSync(localBin)) return localBin;
   return null;
+}
+
+function killChildProcessTree(child: ChildProcess | null): void {
+  if (!child) return;
+  const pid = child.pid;
+  if (process.platform === 'win32' && pid) {
+    try {
+      const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+        shell: false,
+        windowsHide: true,
+        stdio: 'ignore',
+      });
+      killer.on('error', () => {
+        try {
+          child.kill();
+        } catch {
+          // ignore
+        }
+      });
+      return;
+    } catch {
+      // fallback below
+    }
+  }
+  try {
+    child.kill();
+  } catch {
+    // ignore
+  }
 }
 
 function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
@@ -70,13 +106,34 @@ function writeJson(res: http.ServerResponse, status: number, body: unknown): voi
   res.end(payload);
 }
 
+function buildTunnelEnv(): NodeJS.ProcessEnv {
+  const tunnelEnv: NodeJS.ProcessEnv = { ...process.env };
+  if (process.env.BRIDGE_USE_PROXY !== '1') {
+    for (const key of [
+      'HTTP_PROXY',
+      'HTTPS_PROXY',
+      'ALL_PROXY',
+      'http_proxy',
+      'https_proxy',
+      'all_proxy',
+    ]) {
+      delete tunnelEnv[key];
+    }
+    tunnelEnv.NO_PROXY = '*';
+    tunnelEnv.no_proxy = '*';
+  }
+  return tunnelEnv;
+}
+
 /**
- * Starts a local embedded HTTP mailbox + free Cloudflare Quick Tunnel (zero account,
- * zero rate-limit, zero cooldown) so the mobile client can chat & dispatch directly.
+ * Starts a persistent local HTTP mailbox + self-healing Cloudflare Quick Tunnel.
+ * Automatically monitors cloudflared process exits and public /health reachability,
+ * rebuilding the tunnel and notifying the caller whenever the URL changes.
  */
 export async function tryStartFreeDirectTunnel(
   token: string,
-  onCancelDispatch?: (id: string) => void
+  onCancelDispatch?: (id: string) => void,
+  onUrlChanged?: (publicUrl: string | null) => void
 ): Promise<DirectTunnelHandle | null> {
   const bin = resolveCloudflaredBinary();
   if (!bin) {
@@ -86,6 +143,7 @@ export async function tryStartFreeDirectTunnel(
 
   const dispatches = new Map<string, DispatchRecord>();
   let heartbeat: BridgeHeartbeat | null = null;
+  let closed = false;
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -192,7 +250,6 @@ export async function tryStartFreeDirectTunnel(
           writeJson(res, 200, { dispatch: existing });
           return;
         }
-        // Even if the dispatch originated from Gist fallback, forward cancel to the running bridge
         onCancelDispatch?.(id);
         writeJson(res, 200, { ok: true, cancelledId: id });
         return;
@@ -213,90 +270,266 @@ export async function tryStartFreeDirectTunnel(
     });
   });
 
-  const tunnelEnv: NodeJS.ProcessEnv = { ...process.env };
-  if (process.env.BRIDGE_USE_PROXY !== '1') {
-    for (const key of [
-      'HTTP_PROXY',
-      'HTTPS_PROXY',
-      'ALL_PROXY',
-      'http_proxy',
-      'https_proxy',
-      'all_proxy',
-    ]) {
-      delete tunnelEnv[key];
-    }
-    tunnelEnv.NO_PROXY = '*';
-    tunnelEnv.no_proxy = '*';
-  }
+  let activeChild: ChildProcess | null = null;
+  let currentPublicUrl = '';
+  let currentMetricsAddr = '';
+  let initialStartupDone = false;
+  let tunnelReadyAt = 0;
+  let consecutiveHealthFails = 0;
+  let reconnectAttempt = 0;
+  let startingPromise: Promise<string | null> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let healthCheckInFlight = false;
 
-  const child: ChildProcess = spawn(
-    bin,
-    [
-      'tunnel',
-      '--url',
-      `http://127.0.0.1:${port}`,
-      '--no-autoupdate',
-      '--protocol',
-      'http2',
-      '--edge-ip-version',
-      '4',
-    ],
-    {
-      shell: false,
-      windowsHide: true,
-      env: tunnelEnv,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    }
-  );
-
-  const publicUrl = await new Promise<string | null>((resolve) => {
-    let settled = false;
-    let foundUrl: string | null = null;
-    const done = (url: string | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(url);
-    };
-
-    const inspect = (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
-      // Only match actual multi-word quick-tunnel hostnames, never api.trycloudflare.com
-      const match = text.match(/https:\/\/[a-z0-9]+-[a-z0-9-]+\.trycloudflare\.com/i);
-      if (match?.[0] && match[0].toLowerCase() !== 'https://api.trycloudflare.com') {
-        foundUrl = match[0];
+  const scheduleReconnect = (reason: string) => {
+    if (closed || reconnectTimer) return;
+    const delayMs = Math.min(5_000 * Math.pow(2, reconnectAttempt), 60_000);
+    reconnectAttempt += 1;
+    appendLog(`直连隧道异常 (${reason})，将在 ${Math.round(delayMs / 1000)} 秒后自动重连…`);
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      if (!closed) {
+        void startOrRestartTunnel(reason);
       }
-      if (foundUrl && /Registered tunnel connection/i.test(text)) {
-        done(foundUrl);
+    }, delayMs);
+  };
+
+  const spawnCloudflaredOnce = async (): Promise<string | null> => {
+    if (closed) return null;
+
+    if (activeChild) {
+      const stale = activeChild;
+      activeChild = null;
+      killChildProcessTree(stale);
+    }
+
+    const child: ChildProcess = spawn(
+      bin,
+      [
+        'tunnel',
+        '--url',
+        `http://127.0.0.1:${port}`,
+        '--metrics',
+        '127.0.0.1:0',
+        '--no-autoupdate',
+        '--protocol',
+        'http2',
+        '--edge-ip-version',
+        '4',
+        '--retries',
+        '5',
+      ],
+      {
+        shell: false,
+        windowsHide: true,
+        env: buildTunnelEnv(),
+        stdio: ['ignore', 'pipe', 'pipe'],
       }
-    };
+    );
 
-    child.stdout?.on('data', inspect);
-    child.stderr?.on('data', inspect);
-    child.once('error', () => done(null));
-    child.once('exit', () => done(null));
+    activeChild = child;
 
-    const timer = setTimeout(() => done(foundUrl), 25_000);
-  });
+    const result = await new Promise<{ url: string; metricsAddr: string } | null>((resolve) => {
+      let settled = false;
+      let foundUrl: string | null = null;
+      let foundMetrics = '';
+      const done = (val: { url: string; metricsAddr: string } | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(val);
+      };
 
-  if (!publicUrl) {
-    appendLog('启动免费直连隧道超时，将回退至 Gist 云端通道');
+      const inspect = (chunk: Buffer) => {
+        const text = chunk.toString('utf8');
+        const metricsMatch = text.match(/Starting metrics server on (127\.0\.0\.1:\d+)/i);
+        if (metricsMatch?.[1]) {
+          foundMetrics = metricsMatch[1];
+        }
+        const match = text.match(/https:\/\/[a-z0-9]+-[a-z0-9-]+\.trycloudflare\.com/i);
+        if (match?.[0] && match[0].toLowerCase() !== 'https://api.trycloudflare.com') {
+          foundUrl = match[0];
+        }
+        if (foundUrl && /Registered tunnel connection/i.test(text)) {
+          done({ url: foundUrl, metricsAddr: foundMetrics });
+        }
+      };
+
+      child.stdout?.on('data', inspect);
+      child.stderr?.on('data', inspect);
+      child.once('error', () => done(null));
+      child.once('exit', () => done(null));
+
+      const timer = setTimeout(
+        () => done(foundUrl ? { url: foundUrl, metricsAddr: foundMetrics } : null),
+        25_000
+      );
+    });
+
+    if (!result || closed || activeChild !== child) {
+      killChildProcessTree(child);
+      if (activeChild === child) activeChild = null;
+      return null;
+    }
+
+    currentPublicUrl = result.url;
+    currentMetricsAddr = result.metricsAddr;
+    tunnelReadyAt = Date.now();
+    consecutiveHealthFails = 0;
+    reconnectAttempt = 0;
+    if (heartbeat) {
+      heartbeat = { ...heartbeat, directTunnelUrl: result.url, directTunnelToken: token };
+    }
+    appendLog(
+      `免费无冷却直连隧道已就绪: ${result.url} -> http://127.0.0.1:${port}${result.metricsAddr ? ` (metrics=${result.metricsAddr})` : ''}`
+    );
+
+    child.once('exit', (code, signal) => {
+      if (closed || activeChild !== child) return;
+      activeChild = null;
+      currentPublicUrl = '';
+      currentMetricsAddr = '';
+      onUrlChanged?.(null);
+      scheduleReconnect(`cloudflared 进程退出 code=${code ?? 'null'} signal=${signal ?? 'none'}`);
+    });
+
+    child.once('error', (err) => {
+      if (closed || activeChild !== child) return;
+      activeChild = null;
+      currentPublicUrl = '';
+      currentMetricsAddr = '';
+      onUrlChanged?.(null);
+      scheduleReconnect(`cloudflared 进程错误: ${err.message}`);
+    });
+
+    return result.url;
+  };
+
+  const startOrRestartTunnel = async (reason: string): Promise<string | null> => {
+    if (closed) return null;
+    if (startingPromise) return startingPromise;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+
+    startingPromise = (async () => {
+      const prevUrl = currentPublicUrl;
+      const nextUrl = await spawnCloudflaredOnce();
+      if (nextUrl) {
+        if (initialStartupDone && nextUrl !== prevUrl) {
+          onUrlChanged?.(nextUrl);
+        }
+        return nextUrl;
+      }
+      currentPublicUrl = '';
+      currentMetricsAddr = '';
+      if (initialStartupDone && prevUrl) {
+        onUrlChanged?.(null);
+      }
+      scheduleReconnect(`${reason}: 建立隧道超时或失败`);
+      return null;
+    })();
+
     try {
-      child.kill();
-    } catch {
-      // ignore
+      return await startingPromise;
+    } finally {
+      startingPromise = null;
     }
-    server.close();
-    return null;
-  }
+  };
 
-  appendLog(`免费无冷却直连隧道已就绪: ${publicUrl} -> http://127.0.0.1:${port}`);
+  const probeLocalCloudflaredReady = async (): Promise<'ok' | 'dead' | 'transient'> => {
+    if (!currentPublicUrl || !activeChild || activeChild.exitCode !== null) {
+      return 'dead';
+    }
+    if (!currentMetricsAddr) {
+      return 'ok';
+    }
+    try {
+      const res = await fetch(`http://${currentMetricsAddr}/ready`, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(HEALTH_CHECK_TIMEOUT_MS),
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as { readyConnections?: number } | null;
+        if (!data || typeof data.readyConnections !== 'number' || data.readyConnections > 0) {
+          return 'ok';
+        }
+        return 'transient';
+      }
+      if (res.status === 503) {
+        return 'transient';
+      }
+      return 'transient';
+    } catch {
+      return 'transient';
+    }
+  };
+
+  const checkHealthAndRecover = async (reason = 'periodic'): Promise<void> => {
+    if (closed || healthCheckInFlight || startingPromise) return;
+    if (!currentPublicUrl || !activeChild || activeChild.exitCode !== null) {
+      if (!reconnectTimer) {
+        void startOrRestartTunnel(reason);
+      }
+      return;
+    }
+    if (reason === 'periodic' && Date.now() - tunnelReadyAt < STARTUP_GRACE_MS) {
+      return;
+    }
+
+    healthCheckInFlight = true;
+    try {
+      const status = await probeLocalCloudflaredReady();
+      if (status === 'ok') {
+        consecutiveHealthFails = 0;
+        return;
+      }
+
+      if (status === 'dead') {
+        appendLog(`检测到 cloudflared 进程已停止 (${reason})，正在立即重建隧道…`);
+        consecutiveHealthFails = 0;
+        await startOrRestartTunnel(`health-dead:${reason}`);
+        return;
+      }
+
+      consecutiveHealthFails += 1;
+      const threshold = reason === 'system-wake' ? 1 : MAX_CONSECUTIVE_HEALTH_FAILS;
+      if (consecutiveHealthFails >= threshold) {
+        appendLog(
+          `直连隧道边缘连接连续 ${consecutiveHealthFails} 次未就绪 (${reason})，正在重建隧道…`
+        );
+        consecutiveHealthFails = 0;
+        await startOrRestartTunnel(`ready-0:${reason}`);
+      }
+    } finally {
+      healthCheckInFlight = false;
+    }
+  };
+
+  // Attempt initial tunnel startup (even if network is down at boot, keep handle alive for auto-retry)
+  await startOrRestartTunnel('startup');
+  initialStartupDone = true;
+
+  const healthTimer = setInterval(() => {
+    if (!closed) {
+      void checkHealthAndRecover('periodic');
+    }
+  }, HEALTH_CHECK_INTERVAL_MS);
 
   return {
-    publicUrl,
+    get publicUrl() {
+      return currentPublicUrl;
+    },
     token,
+    isAlive() {
+      return Boolean(!closed && currentPublicUrl && activeChild && activeChild.exitCode === null);
+    },
     setHeartbeat(hb) {
-      heartbeat = { ...hb, directTunnelUrl: publicUrl, directTunnelToken: token };
+      heartbeat = currentPublicUrl
+        ? { ...hb, directTunnelUrl: currentPublicUrl, directTunnelToken: token }
+        : hb;
     },
     claimNextDispatch() {
       const oldest = [...dispatches.values()]
@@ -332,12 +565,17 @@ export async function tryStartFreeDirectTunnel(
         completedAt: isTerminal ? now : existing.completedAt,
       });
     },
+    checkHealthAndRecover,
     close() {
-      try {
-        child.kill();
-      } catch {
-        // ignore
+      closed = true;
+      clearInterval(healthTimer);
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
       }
+      killChildProcessTree(activeChild);
+      activeChild = null;
+      currentPublicUrl = '';
       server.close();
     },
   };

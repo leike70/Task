@@ -1,6 +1,72 @@
-import { execFileSync } from 'node:child_process';
-import { CONFIG_PATH, loadOrCreateConfig, saveConfig } from './config.ts';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { BRIDGE_HOME, CONFIG_PATH, appendLog, loadOrCreateConfig, saveConfig } from './config.ts';
 import { runBridgeDaemon } from './poller.ts';
+
+const PID_PATH = path.join(BRIDGE_HOME, 'bridge.pid');
+
+function ensureSingleBridgeInstance(): void {
+  fs.mkdirSync(BRIDGE_HOME, { recursive: true });
+  try {
+    if (fs.existsSync(PID_PATH)) {
+      const oldPid = Number(fs.readFileSync(PID_PATH, 'utf8').trim());
+      if (Number.isInteger(oldPid) && oldPid > 0 && oldPid !== process.pid) {
+        let alive = false;
+        try {
+          process.kill(oldPid, 0);
+          alive = true;
+        } catch {
+          alive = false;
+        }
+        if (alive) {
+          appendLog(`检测到旧桥接实例 (pid=${oldPid})，正在平滑替换以防多开冲突…`);
+          if (process.platform === 'win32') {
+            spawnSync('taskkill', ['/PID', String(oldPid), '/T', '/F'], {
+              shell: false,
+              windowsHide: true,
+              stdio: 'ignore',
+            });
+          } else {
+            try {
+              process.kill(oldPid, 'SIGTERM');
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore stale lock read errors
+  }
+
+  try {
+    fs.writeFileSync(PID_PATH, `${process.pid}\n`, 'utf8');
+  } catch {
+    // ignore
+  }
+
+  const cleanupPid = () => {
+    try {
+      if (fs.existsSync(PID_PATH) && fs.readFileSync(PID_PATH, 'utf8').trim() === String(process.pid)) {
+        fs.unlinkSync(PID_PATH);
+      }
+    } catch {
+      // ignore
+    }
+  };
+  process.on('exit', cleanupPid);
+}
+
+process.on('uncaughtException', (err) => {
+  appendLog(`捕获未处理异常（保持进程存活）: ${err.stack ?? err.message}`);
+});
+
+process.on('unhandledRejection', (reason) => {
+  const msg = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason);
+  appendLog(`捕获未处理 Promise 拒绝（保持进程存活）: ${msg}`);
+});
 
 // Default to pure DIRECT networking (bypass stale/switching system proxy env vars)
 if (process.env.BRIDGE_USE_PROXY !== '1') {
@@ -96,4 +162,5 @@ if (cmd === 'pair') {
   process.exit(0);
 }
 
+ensureSingleBridgeInstance();
 await runBridgeDaemon(config);
