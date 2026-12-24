@@ -105,9 +105,17 @@ class WidgetBridgePlugin : Plugin() {
         val res = JSObject()
         res.put("ok", true)
         res.put("exact", exactUsed)
+        res.put("canDrawOverlays", ExactReminderReceiver.canDrawOverlays(ctx))
         res.put("systemNowMs", nowMs)
         res.put("fireAtMs", fireAtMs)
         call.resolve(res)
+    }
+
+    @PluginMethod
+    fun setAppThemeMode(call: PluginCall) {
+        val mode = call.getString("mode") ?: "system"
+        ExactReminderReceiver.setAppThemeMode(context, mode)
+        call.resolve()
     }
 
     @PluginMethod

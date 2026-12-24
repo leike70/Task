@@ -50,7 +50,14 @@ interface WidgetBridgePluginInterface {
     delayMs: number;
     title: string;
     body: string;
-  }): Promise<{ ok: boolean; exact: boolean; systemNowMs: number; fireAtMs: number }>;
+  }): Promise<{
+    ok: boolean;
+    exact: boolean;
+    canDrawOverlays?: boolean;
+    systemNowMs: number;
+    fireAtMs: number;
+  }>;
+  setAppThemeMode(options: { mode: 'light' | 'dark' | 'system' }): Promise<void>;
   syncExactReminders(options: {
     remindersJson: string;
   }): Promise<{ scheduledCount: number; systemNowMs: number; exact: boolean }>;
@@ -372,15 +379,19 @@ export async function sendTestNotificationNow(): Promise<{ ok: boolean; message:
     });
     const startClock = formatClockHms(res.systemNowMs);
     const fireClock = formatClockHms(res.fireAtMs);
+    const overlayHint =
+      res.canDrawOverlays === false
+        ? '（提示：未开悬浮窗权限，切到桌面仅通知栏提醒；先点下方开启悬浮窗即可在任何软件外直接滑出底部弹窗）'
+        : '（现在可切到桌面或其他软件，5 秒后底部卡片直接浮现）';
     if (!res.exact) {
       return {
         ok: true,
-        message: `当前系统时间 ${startClock} → 目标 ${fireClock}（注意：未开启「精确闹钟权限」，系统可能延迟数秒，建议点下方开启）`,
+        message: `当前系统时间 ${startClock} → 目标 ${fireClock}（未开精确闹钟可能略有延迟）${overlayHint}`,
       };
     }
     return {
       ok: true,
-      message: `已按系统时间排程：${startClock} → ${fireClock} 准点弹出（AlarmClock 最高精度）`,
+      message: `已按系统时间排程：${startClock} → ${fireClock} 准点触发${overlayHint}`,
     };
   } catch (err) {
     return {
@@ -412,6 +423,15 @@ export async function openSystemOverlaySettings(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
     await WidgetBridge.openOverlaySettings();
+  } catch {
+    // ignore
+  }
+}
+
+export async function syncNativeThemeMode(mode: AppSettings['theme']): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await WidgetBridge.setAppThemeMode({ mode });
   } catch {
     // ignore
   }

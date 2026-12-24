@@ -3,6 +3,7 @@ package com.shixiang.flow
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -32,8 +33,28 @@ class ExactReminderReceiver : BroadcastReceiver() {
 
         private const val PREFS_NAME = "shixiang_exact_reminders_prefs"
         private const val KEY_REMINDERS_JSON = "reminders_json"
+        private const val KEY_APP_THEME_MODE = "app_theme_mode"
         private val firedTokens = HashSet<String>()
         private val mainHandler = Handler(Looper.getMainLooper())
+
+        fun setAppThemeMode(context: Context, mode: String) {
+            val normalized = when (mode.lowercase()) {
+                "light" -> "light"
+                "dark" -> "dark"
+                else -> "system"
+            }
+            context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_APP_THEME_MODE, normalized)
+                .apply()
+        }
+
+        fun getAppThemeMode(context: Context): String {
+            return context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_APP_THEME_MODE, "system") ?: "system"
+        }
 
         private fun claimFireToken(token: String?): Boolean {
             if (token.isNullOrBlank()) return true
@@ -84,6 +105,15 @@ class ExactReminderReceiver : BroadcastReceiver() {
             return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)
         }
 
+        fun isDeviceLocked(context: Context): Boolean {
+            return try {
+                val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                km?.isKeyguardLocked == true
+            } catch (_: Exception) {
+                false
+            }
+        }
+
         fun isAppInForeground(context: Context): Boolean {
             return try {
                 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
@@ -124,12 +154,24 @@ class ExactReminderReceiver : BroadcastReceiver() {
             body: String,
             itemId: String? = null
         ): Boolean {
-            if (!isAppInForeground(context) && !canDrawOverlays(context)) {
+            val appCtx = context.applicationContext
+            val locked = isDeviceLocked(appCtx)
+            val overlayGranted = canDrawOverlays(appCtx)
+
+            // 1. Unlocked + overlay permission -> draw directly over ANY app or launcher via WindowManager.
+            // This completely bypasses Android 10-15 Background Activity Launch & OEM background-start blocks!
+            if (!locked && overlayGranted) {
+                val shownOverlay = ReminderOverlayManager.show(appCtx, id, title, body, itemId)
+                if (shownOverlay) return true
+            }
+
+            // 2. Fallback: foreground activity OR lockscreen / overlay-granted activity launch
+            if (!isAppInForeground(appCtx) && !overlayGranted) {
                 return false
             }
             return try {
-                val popupIntent = buildPopupIntent(context, id, title, body, itemId)
-                context.startActivity(popupIntent)
+                val popupIntent = buildPopupIntent(appCtx, id, title, body, itemId)
+                appCtx.startActivity(popupIntent)
                 true
             } catch (_: Exception) {
                 false

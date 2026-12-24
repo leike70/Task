@@ -35,6 +35,7 @@ import {
   consumePendingAndroidShare,
   notifyDispatchCompleted,
   rescheduleLocalReminders,
+  syncNativeThemeMode,
   triggerHaptic,
   type SharedIntentPayload,
 } from '../lib/native-bridge';
@@ -49,6 +50,7 @@ function applyColorSchemeMeta(theme: AppSettings['theme']): void {
   const meta = document.querySelector('meta[name="color-scheme"]');
   const content = theme === 'system' ? 'light dark' : theme;
   if (meta) meta.setAttribute('content', content);
+  void syncNativeThemeMode(theme);
   try {
     if (theme === 'system') {
       localStorage.removeItem('color-scheme');
