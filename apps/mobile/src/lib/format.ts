@@ -220,11 +220,14 @@ function compactCardSummary(text?: string, title?: string): string | undefined {
   const cleaned = text?.replace(/\s+/g, ' ').trim();
   if (!cleaned) return undefined;
   if (title && cleaned === title.trim()) return undefined;
-  // Keep card summary crisp & scannable (single compact thought, never a wall of text)
-  const firstClause = cleaned.split(/[。！？\n]/).map((s) => s.trim()).find(Boolean) || cleaned;
-  const target = firstClause.length >= 8 && cleaned.length > 44 ? firstClause : cleaned;
-  if (target.length <= 44) return target;
-  return `${target.slice(0, 42).trimEnd()}…`;
+  // Extract the sharpest short phrase so legacy items also stay concise and fully readable on cards
+  const firstClause = cleaned
+    .split(/[。！？\n；;]/)
+    .map((s) => s.trim())
+    .find((s) => s.length >= 4);
+  const target = firstClause && cleaned.length > 28 ? firstClause : cleaned;
+  if (target.length <= 28) return target;
+  return `${target.slice(0, 26).trimEnd()}…`;
 }
 
 /**

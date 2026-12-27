@@ -135,7 +135,7 @@ const DS_AGENT_TOOLS = [
           location: { type: 'string', description: '地点或平台（如 教三201、腾讯会议、MOOC）' },
           summary: {
             type: 'string',
-            description: 'AI总结简化版（严格15-30字内，一句说清核心要求/必带物，直接展示在首页卡片）',
+            description: 'AI总结简化版（严格8-20字内，不重复标题/时间/地点，只写最核心提醒，直接完整显示在卡片）',
           },
           notes: { type: 'string', description: '原文详细版（保留完整原始通知、具体要求、链接与细节）' },
           dueAt: {
@@ -169,7 +169,7 @@ const DS_AGENT_TOOLS = [
           title: { type: 'string' },
           status: { type: 'string', enum: ['active', 'done'] },
           location: { type: 'string' },
-          summary: { type: 'string', description: 'AI总结简化版（30字内，显示在卡片）' },
+          summary: { type: 'string', description: 'AI总结简化版（8-20字内，完整显示在卡片）' },
           notes: { type: 'string', description: '原文详细版' },
           dueAt: { type: 'string', nullable: true },
           startAt: { type: 'string', nullable: true },

@@ -1,13 +1,4 @@
-import {
-  AlertCircle,
-  Check,
-  Clock,
-  Flame,
-  Image as ImageIcon,
-  Link2,
-  MapPin,
-  Sparkles,
-} from 'lucide-react';
+import { Check, Clock, Image as ImageIcon, Link2, MapPin, Sparkles } from 'lucide-react';
 import {
   getCalendarDayDiff,
   getPrimaryTimestamp,
@@ -24,12 +15,6 @@ interface ItemCardProps {
   onToggleDone: (id: string) => void;
   onOpenDetail: (item: Item) => void;
 }
-
-const HIGH_STAKES_RE =
-  /考试|期中|期末|测验|答辩|面试|选课|抢课|报名|志愿|截止|ddl|汇报|演讲|比赛|竞赛|体检|缴费|注册|签字|审核/i;
-
-const REMINDER_NOTE_RE =
-  /带|携带|准考证|校园卡|身份证|座号|考场|注意|务必|必须|不要忘|提前|提交|上传|密码|会议号|腾讯会议|链接/i;
 
 function formatImminentCountdown(diffMs: number): string {
   const mins = Math.max(1, Math.round(diffMs / 60_000));
@@ -68,210 +53,161 @@ export function ItemCard({
 
   const isImminent = !isDone && !overdue && diffMs > 0 && diffMs <= 3 * 60 * 60 * 1000;
   const isToday = !isDone && !overdue && dayDiff === 0;
-  const isTomorrow = !isDone && !overdue && dayDiff === 1;
-  const isHighStakes =
-    !isDone &&
-    (HIGH_STAKES_RE.test(item.title) ||
-      item.tags.some((t) => HIGH_STAKES_RE.test(t)) ||
-      Boolean(item.linkedItemId));
 
-  const hasImportantSummary = Boolean(
-    summary && (overdue || isImminent || isToday || isHighStakes || REMINDER_NOTE_RE.test(summary))
-  );
+  const endClock = item.kind === 'event' && item.endAt ? formatTimeClock(item.endAt) : '';
+  const timeClockText =
+    endClock && endClock !== timeInfo.clock ? `${timeInfo.clock}–${endClock}` : timeInfo.clock;
 
-  // Determine clear visual urgency tier so critical reminders pop immediately
-  const urgencyClass = isDone
-    ? 'tier-done'
-    : overdue
-      ? 'tier-overdue'
-      : isImminent || isToday
-        ? 'tier-today'
-        : isHighStakes || isTomorrow
-          ? 'tier-important'
-          : 'tier-calm';
-
-  // Prominent top eyebrow badge for overdue / imminent / today / high-stakes items
-  let alertBadge: { tone: 'overdue' | 'imminent' | 'today' | 'important'; text: string } | null =
-    null;
-  if (!isDone) {
+  // Clean, zero-redundancy date/urgency label right beside the large clock
+  let timeContextLabel = '';
+  if (timeInfo.hasTime) {
     if (overdue) {
-      alertBadge = {
-        tone: 'overdue',
-        text: timeInfo.dayTag || '已逾期',
-      };
+      timeContextLabel = timeInfo.dayTag.replace(/\s+/g, '');
     } else if (isImminent) {
-      alertBadge = {
-        tone: 'imminent',
-        text: `${formatImminentCountdown(diffMs)}${item.kind === 'event' ? '开始' : '截止'}`,
-      };
+      timeContextLabel = formatImminentCountdown(diffMs);
+    } else if (showDateInRightCol) {
+      timeContextLabel =
+        timeInfo.tone === 'today' || timeInfo.tone === 'tomorrow'
+          ? `${compactDate} ${timeInfo.dayTag}`
+          : shortDate;
     } else if (isToday) {
-      alertBadge = {
-        tone: 'today',
-        text: item.kind === 'event' ? '今日日程' : '今日截止',
-      };
-    } else if (isHighStakes) {
-      alertBadge = {
-        tone: 'important',
-        text: item.linkedItemId
-          ? item.kind === 'event'
-            ? '窗口开启'
-            : '窗口截止'
-          : isTomorrow
-            ? '明日重要'
-            : '重要提醒',
-      };
+      timeContextLabel = item.kind === 'event' ? '今天' : '今日截止';
+    } else if (dayDiff === 1) {
+      timeContextLabel = '明天';
+    } else {
+      timeContextLabel = shortDate;
     }
   }
 
-  const endClock = item.kind === 'event' && item.endAt ? formatTimeClock(item.endAt) : '';
-  const showEndRange = Boolean(endClock && endClock !== timeInfo.clock && !showDateInRightCol);
-
-  const timeToneClass = isDone
-    ? 'muted'
+  const stateTone = isDone
+    ? 'done'
     : overdue
       ? 'overdue'
       : isImminent || isToday
         ? 'today'
-        : isHighStakes || item.kind === 'event' || isTomorrow
-          ? 'primary'
-          : 'muted';
+        : item.kind === 'event'
+          ? 'event'
+          : 'calm';
 
-  const dateSubText = overdue
-    ? timeInfo.dayTag.replace('已', '').replace(/\s+/g, '')
-    : showDateInRightCol
-      ? timeInfo.tone === 'today' || timeInfo.tone === 'tomorrow' || timeInfo.tone === 'soon'
-        ? `${compactDate} ${timeInfo.dayTag}`
-        : shortDate
-      : showEndRange
-        ? `至 ${endClock}`
-        : timeInfo.tone === 'today' || timeInfo.tone === 'tomorrow'
-          ? timeInfo.dayTag
-          : shortDate;
-
-  const hasMetaLine = Boolean(location || timeInfo.dualCompactLabel || item.linkedItemId);
-  const hasQuietFooter = Boolean(
-    item.tags.length > 0 || hasImages || item.isNew || item.dshSessionId
+  const hasSubRow = Boolean(
+    timeInfo.dualCompactLabel ||
+      item.linkedItemId ||
+      item.tags.length > 0 ||
+      hasImages ||
+      item.isNew ||
+      item.dshSessionId
   );
 
   return (
     <article
-      className={`m3-item-card ${urgencyClass} ${isDone ? 'is-done' : ''} ${
+      className={`m3-item-card state-${stateTone} ${isDone ? 'is-done' : ''} ${
         overdue && !isDone ? 'is-overdue' : ''
       } ${item.kind === 'event' ? 'is-event' : 'is-task'}`}
     >
-      {/* Left Anchor: Precision Checkbox for Tasks, Luminous Vertical Pillar for Events */}
-      <div className="m3-card-leading">
-        {item.kind === 'task' ? (
-          <button
-            type="button"
-            className={`m3-checkbox-hit ${isDone ? 'checked' : ''} ${
-              overdue && !isDone ? 'overdue' : ''
-            } ${isToday || isImminent ? 'urgent' : ''}`}
-            onClick={() => onToggleDone(item.id)}
-            aria-label={isDone ? `取消完成 ${item.title}` : `标记完成 ${item.title}`}
-          >
-            <span className="m3-checkbox-circle">
-              <Check size={12.5} strokeWidth={3} />
-            </span>
-          </button>
-        ) : (
-          <div className="m3-event-pillar-wrap" aria-label="日程">
-            <span className="m3-event-pillar" />
-          </div>
-        )}
-      </div>
-
-      {/* Main Content Area: Contrast-Driven Luxury Hierarchy */}
-      <div className="m3-card-body">
-        <button
-          type="button"
-          className="m3-card-tapzone"
+      {/* 1. Top Hero Strip: Prominent Time (Left) & Location (Right) — Zero Clash with Title */}
+      {(timeInfo.hasTime || location) && (
+        <div
+          className="m3-card-hero-bar"
           onClick={() => onOpenDetail(item)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpenDetail(item);
+            }
+          }}
         >
-          <div className="m3-card-top">
-            <div className="m3-card-title-col">
-              {alertBadge && (
-                <div className={`m3-alert-eyebrow tone-${alertBadge.tone}`}>
-                  {alertBadge.tone === 'overdue' ? (
-                    <AlertCircle size={11.5} strokeWidth={2.5} />
-                  ) : alertBadge.tone === 'imminent' || alertBadge.tone === 'today' ? (
-                    <Flame size={11.5} strokeWidth={2.4} />
-                  ) : (
-                    <span className="m3-eyebrow-dot" aria-hidden="true" />
-                  )}
-                  <span>{alertBadge.text}</span>
-                </div>
-              )}
-              <div className="m3-card-title">{item.title}</div>
-            </div>
-
+          <div className="m3-hero-time-group">
             {timeInfo.hasTime ? (
-              <div className={`m3-time-anchor tone-${timeToneClass}`}>
-                <span className="m3-time-clock">{timeInfo.clock}</span>
-                <span className="m3-time-sub">
-                  <span className="m3-time-sub-text">{dateSubText}</span>
-                </span>
-              </div>
+              <>
+                <span className="m3-hero-clock">{timeClockText}</span>
+                {timeContextLabel && <span className="m3-hero-day">{timeContextLabel}</span>}
+              </>
             ) : (
-              <div className="m3-time-anchor tone-muted is-anytime">
-                <span className="m3-time-anytime">随时</span>
-              </div>
+              <span className="m3-hero-anytime">随时待办</span>
             )}
           </div>
 
-          {summary && (
-            <p className={`m3-summary-text ${hasImportantSummary ? 'is-callout' : ''}`}>
-              {summary}
-            </p>
+          {location && (
+            <span className="m3-hero-loc" title={location}>
+              <MapPin size={13.5} strokeWidth={2.3} />
+              <span>{location}</span>
+            </span>
           )}
+        </div>
+      )}
 
-          {hasMetaLine && (
-            <div className="m3-card-meta-line">
-              {location && (
-                <span className="m3-meta-chip is-location">
-                  <MapPin size={14.5} strokeWidth={2.4} />
-                  <span>{location}</span>
-                </span>
-              )}
+      {/* 2. Main Row: Full-Width Title + Crisp Checkbox/Pillar + Full Concise AI Summary */}
+      <div className="m3-card-main-row">
+        <div className="m3-card-leading">
+          {item.kind === 'task' ? (
+            <button
+              type="button"
+              className={`m3-checkbox-hit ${isDone ? 'checked' : ''} ${
+                overdue && !isDone ? 'overdue' : ''
+              } ${isToday || isImminent ? 'urgent' : ''}`}
+              onClick={() => onToggleDone(item.id)}
+              aria-label={isDone ? `取消完成 ${item.title}` : `标记完成 ${item.title}`}
+            >
+              <span className="m3-checkbox-circle">
+                <Check size={12.5} strokeWidth={3} />
+              </span>
+            </button>
+          ) : (
+            <div className="m3-event-pillar-wrap" aria-label="日程">
+              <span className="m3-event-pillar" />
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="m3-card-content-btn"
+          onClick={() => onOpenDetail(item)}
+        >
+          <div className="m3-card-title-row">
+            <div className="m3-card-title">{item.title}</div>
+            {!timeInfo.hasTime && !location && <span className="m3-inline-anytime">随时</span>}
+          </div>
+
+          {summary && <p className="m3-summary-text">{summary}</p>}
+
+          {hasSubRow && (
+            <div className="m3-card-sub-meta">
               {timeInfo.dualCompactLabel && (
-                <span className="m3-meta-chip is-dual">
-                  <Clock size={14} strokeWidth={2.4} />
+                <span className="m3-sub-chip is-accent">
+                  <Clock size={11.5} strokeWidth={2.2} />
                   <span>{timeInfo.dualCompactLabel}</span>
                 </span>
               )}
               {item.linkedItemId && (
-                <span className="m3-meta-outline-chip">
-                  <Link2 size={12.5} strokeWidth={2.3} />
+                <span className="m3-sub-chip is-link">
+                  <Link2 size={11.5} strokeWidth={2.2} />
                   <span>{item.kind === 'event' ? '关联截止待办' : '关联开始日程'}</span>
                 </span>
               )}
+              {item.tags.slice(0, 2).map((tag) => (
+                <span key={tag} className="m3-quiet-tag">
+                  #{tag}
+                </span>
+              ))}
+              {hasImages && (
+                <span className="m3-quiet-tag has-icon" title="包含原始截图">
+                  <ImageIcon size={11} strokeWidth={2} />
+                  原图
+                </span>
+              )}
+              {item.isNew && (
+                <span className="m3-quiet-tag is-new">
+                  <Sparkles size={10.5} strokeWidth={2.2} />
+                  {item.source === 'dsh_dispatch' ? 'DSH' : '新'}
+                </span>
+              )}
+              {item.dshSessionId && <span className="m3-quiet-tag">DSH</span>}
             </div>
           )}
         </button>
-
-        {/* Quiet Typographic Metadata Footnote */}
-        {hasQuietFooter && (
-          <div className="m3-card-quiet-meta">
-            {item.tags.slice(0, 3).map((tag) => (
-              <span key={tag} className="m3-quiet-tag">
-                #{tag}
-              </span>
-            ))}
-            {hasImages && (
-              <span className="m3-quiet-tag has-icon" title="包含原始截图">
-                <ImageIcon size={11} strokeWidth={2} />
-                原图
-              </span>
-            )}
-            {item.isNew && (
-              <span className="m3-quiet-tag is-new">
-                <Sparkles size={10.5} strokeWidth={2.2} />
-                {item.source === 'dsh_dispatch' ? 'DSH回写' : '新入库'}
-              </span>
-            )}
-            {item.dshSessionId && <span className="m3-quiet-tag is-ai">DSH</span>}
-          </div>
-        )}
       </div>
     </article>
   );

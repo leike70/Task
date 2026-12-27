@@ -585,16 +585,16 @@ export function ItemDetailSheet({
                   AI 总结简化版（显示在首页卡片）
                 </label>
                 <span
-                  className={`m3-char-counter ${summaryText.trim().length > 36 ? 'warn' : ''}`}
+                  className={`m3-char-counter ${summaryText.trim().length > 24 ? 'warn' : ''}`}
                 >
-                  {summaryText.trim().length} / 36 字
+                  {summaryText.trim().length} / 24 字
                 </span>
               </div>
               <textarea
                 id="detail-summary"
                 className="m3-textarea"
-                style={{ minHeight: 58 }}
-                placeholder="一句话精简要点（建议 15~30 字，卡片展示不臃肿）…"
+                style={{ minHeight: 54 }}
+                placeholder="极简一句要点（建议 8~20 字，完整显示在首页卡片）…"
                 value={summaryText}
                 onChange={(e) => setSummaryText(e.target.value)}
               />
