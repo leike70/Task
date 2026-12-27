@@ -15,6 +15,7 @@ import {
   MapPin,
   Pencil,
   RotateCcw,
+  Sparkles,
   Square,
   Tag,
   Trash2,
@@ -41,6 +42,7 @@ interface ItemDetailSheetProps {
     override?: {
       title?: string;
       location?: string;
+      summary?: string;
       notes?: string;
       startAt?: string | null;
       dueAt?: string | null;
@@ -82,6 +84,7 @@ export function ItemDetailSheet({
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState<'task' | 'event'>('task');
   const [location, setLocation] = useState('');
+  const [summaryText, setSummaryText] = useState('');
   const [notes, setNotes] = useState('');
   const [startDateValue, setStartDateValue] = useState('');
   const [dueDateValue, setDueDateValue] = useState('');
@@ -96,6 +99,7 @@ export function ItemDetailSheet({
     setTitle(item.title);
     setKind(item.kind);
     setLocation(item.location ?? '');
+    setSummaryText(item.summary ?? '');
     setNotes(item.notes ?? '');
     setStartDateValue(toDatetimeLocalValue(item.startAt));
     setDueDateValue(toDatetimeLocalValue(item.dueAt));
@@ -128,6 +132,7 @@ export function ItemDetailSheet({
       title: title.trim(),
       kind,
       location: location.trim() || undefined,
+      summary: summaryText.replace(/\s+/g, ' ').trim() || undefined,
       notes: notes.trim() || undefined,
       startAt: startIso,
       dueAt: dueIso,
@@ -350,12 +355,24 @@ export function ItemDetailSheet({
             )}
           </div>
 
-          {/* Spacious Full Summary / Notes Reading Surface */}
+          {/* Two-Tier Content Reading Surface: AI Concise Summary vs Full Original Text */}
+          {(item.summary || highlights.summary) && (
+            <div className="m3-detail-summary-card">
+              <div className="m3-detail-notes-head is-ai">
+                <Sparkles size={14} />
+                <span>AI 总结简化版（首页卡片显示）</span>
+              </div>
+              <div className="m3-detail-summary-body">
+                {item.summary || highlights.summary}
+              </div>
+            </div>
+          )}
+
           {item.notes && (
             <div className="m3-detail-notes-card">
               <div className="m3-detail-notes-head">
                 <FileText size={14} />
-                <span>核心内容与要求</span>
+                <span>原文详细版</span>
               </div>
               <div className="m3-detail-notes-body">{item.notes}</div>
             </div>
@@ -563,14 +580,35 @@ export function ItemDetailSheet({
             </div>
 
             <div className="m3-field-block">
+              <div className="m3-field-label-row">
+                <label className="m3-field-label" htmlFor="detail-summary">
+                  AI 总结简化版（显示在首页卡片）
+                </label>
+                <span
+                  className={`m3-char-counter ${summaryText.trim().length > 36 ? 'warn' : ''}`}
+                >
+                  {summaryText.trim().length} / 36 字
+                </span>
+              </div>
+              <textarea
+                id="detail-summary"
+                className="m3-textarea"
+                style={{ minHeight: 58 }}
+                placeholder="一句话精简要点（建议 15~30 字，卡片展示不臃肿）…"
+                value={summaryText}
+                onChange={(e) => setSummaryText(e.target.value)}
+              />
+            </div>
+
+            <div className="m3-field-block">
               <label className="m3-field-label" htmlFor="detail-notes">
-                一句话总结 / 详细要求
+                原文详细版（完整说明与通知原文）
               </label>
               <textarea
                 id="detail-notes"
                 className="m3-textarea"
-                style={{ minHeight: 92 }}
-                placeholder="补充核心要求、材料或注意事项…"
+                style={{ minHeight: 112 }}
+                placeholder="保留原始完整通知、详细要求、提交格式、链接或全部注意事项…"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />
@@ -639,6 +677,7 @@ export function ItemDetailSheet({
                   onSplitDual(item.id, {
                     title: title.trim(),
                     location: location.trim() || undefined,
+                    summary: summaryText.replace(/\s+/g, ' ').trim() || undefined,
                     notes: notes.trim() || undefined,
                     startAt: fromDatetimeLocalValue(startDateValue),
                     dueAt: fromDatetimeLocalValue(dueDateValue),

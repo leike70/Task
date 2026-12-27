@@ -641,6 +641,7 @@ export function useAppStore() {
       kind: Item['kind'];
       title: string;
       location?: string;
+      summary?: string;
       notes?: string;
       dueAt?: string | null;
       startAt?: string | null;
@@ -652,6 +653,7 @@ export function useAppStore() {
         kind: input.kind,
         title: input.title.trim(),
         location: input.location?.trim() || undefined,
+        summary: input.summary?.trim() || undefined,
         notes: input.notes?.trim() || undefined,
         dueAt: input.dueAt ?? null,
         startAt:
@@ -677,6 +679,7 @@ export function useAppStore() {
     (input: {
       title: string;
       location?: string;
+      summary?: string;
       notes?: string;
       startAt: string;
       dueAt: string;
@@ -689,6 +692,7 @@ export function useAppStore() {
       const dueId = createId('item');
       const baseFields = {
         location: input.location?.trim() || undefined,
+        summary: input.summary?.trim() || undefined,
         notes: input.notes?.trim() || undefined,
         tags: input.tags?.length ? input.tags : [],
         status: 'active' as const,
@@ -730,6 +734,7 @@ export function useAppStore() {
       override?: {
         title?: string;
         location?: string;
+        summary?: string;
         notes?: string;
         startAt?: string | null;
         dueAt?: string | null;
@@ -749,6 +754,7 @@ export function useAppStore() {
       const nowIso = new Date().toISOString();
       const dueId = createId('item');
       const nextLocation = override?.location !== undefined ? override.location : origin.location;
+      const nextSummary = override?.summary !== undefined ? override.summary : origin.summary;
       const nextNotes = override?.notes !== undefined ? override.notes : origin.notes;
       const nextTags = override?.tags !== undefined ? override.tags : origin.tags;
 
@@ -757,6 +763,7 @@ export function useAppStore() {
         kind: 'task',
         title: `${baseTitle}（截止）`,
         location: nextLocation,
+        summary: nextSummary,
         notes: nextNotes,
         startAt: null,
         dueAt,
@@ -781,6 +788,7 @@ export function useAppStore() {
                 kind: 'event' as const,
                 title: `${baseTitle}（开始）`,
                 location: nextLocation,
+                summary: nextSummary,
                 notes: nextNotes,
                 startAt,
                 dueAt: null,
@@ -815,6 +823,7 @@ export function useAppStore() {
                   kind: rev.proposedPatch.kind,
                   title: rev.proposedPatch.title,
                   location: rev.proposedPatch.location ?? it.location,
+                  summary: rev.proposedPatch.summary ?? it.summary,
                   notes: rev.proposedPatch.notes ?? it.notes,
                   dueAt:
                     rev.proposedPatch.dueAt !== undefined ? rev.proposedPatch.dueAt : it.dueAt,
@@ -837,6 +846,7 @@ export function useAppStore() {
           kind: rev.proposedPatch.kind,
           title: rev.proposedPatch.title,
           location: rev.proposedPatch.location,
+          summary: rev.proposedPatch.summary,
           notes: rev.proposedPatch.notes,
           dueAt: rev.proposedPatch.dueAt ?? null,
           startAt: rev.proposedPatch.startAt ?? null,
@@ -1022,6 +1032,7 @@ export function useAppStore() {
           const dueId = createId('item');
           const baseFields = {
             location: typeof p.location === 'string' && p.location.trim() ? p.location.trim() : undefined,
+            summary: typeof p.summary === 'string' && p.summary.trim() ? p.summary.trim() : undefined,
             notes: typeof p.notes === 'string' && p.notes.trim() ? p.notes.trim() : undefined,
             tags: Array.isArray(p.tags) ? p.tags.map(String) : [],
             status: 'active' as const,
@@ -1061,6 +1072,7 @@ export function useAppStore() {
             kind,
             title,
             location: typeof p.location === 'string' && p.location.trim() ? p.location.trim() : undefined,
+            summary: typeof p.summary === 'string' && p.summary.trim() ? p.summary.trim() : undefined,
             notes: typeof p.notes === 'string' && p.notes.trim() ? p.notes.trim() : undefined,
             dueAt,
             startAt: startAt ?? (kind === 'event' ? dueAt : null),

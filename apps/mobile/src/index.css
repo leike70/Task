@@ -561,22 +561,23 @@ textarea:focus-visible {
 }
 
 /* ==========================================================================
-   Luxury Minimalist Architectural Item Card (Things 3 / Linear / Craft Craft)
+   Luxury Contrast-Hierarchy Item Card
+   Quiet elegance for calm items · Unmistakable spotlight for urgent reminders
    ========================================================================== */
 .m3-item-card {
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 13px;
-  padding: 16px 17px 15px 16px;
+  gap: 12px;
+  padding: 15px 16px 14px 16px;
   border-radius: 20px;
   background-color: light-dark(#ffffff, #171b23);
   background-image: linear-gradient(
     180deg,
-    light-dark(rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.042)) 0%,
+    light-dark(rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.04)) 0%,
     light-dark(rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.008)) 100%
   );
-  border: 1px solid light-dark(rgba(15, 23, 42, 0.055), rgba(255, 255, 255, 0.08));
+  border: 1px solid light-dark(rgba(15, 23, 42, 0.06), rgba(255, 255, 255, 0.08));
   box-shadow:
     0 1px 1px light-dark(rgba(15, 23, 42, 0.03), rgba(0, 0, 0, 0.44)),
     0 4px 14px -4px light-dark(rgba(15, 23, 42, 0.055), rgba(0, 0, 0, 0.52)),
@@ -597,19 +598,70 @@ textarea:focus-visible {
     inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.06));
 }
 
-.m3-item-card.is-event:not(.is-done):not(.is-overdue) {
-  border-color: light-dark(
-    color-mix(in srgb, var(--md-primary) 14%, rgba(15, 23, 42, 0.055)),
-    color-mix(in srgb, var(--md-primary) 20%, rgba(255, 255, 255, 0.075))
+/* Tier 1: Overdue — Unmistakable Crimson Left Rail + Warm Crimson Edge Glow */
+.m3-item-card.tier-overdue {
+  padding-left: 19px;
+  background-image: linear-gradient(
+    96deg,
+    color-mix(in srgb, var(--md-error) 7.5%, transparent) 0%,
+    transparent 44%
   );
+  border-color: color-mix(in srgb, var(--md-error) 36%, var(--outline-subtle));
+  box-shadow:
+    0 1px 2px light-dark(rgba(179, 38, 30, 0.06), rgba(0, 0, 0, 0.48)),
+    0 10px 26px -12px light-dark(rgba(179, 38, 30, 0.2), rgba(242, 184, 181, 0.18)),
+    inset 0 1px 0 color-mix(in srgb, var(--md-error) 24%, transparent);
 }
 
-.m3-item-card.is-overdue {
-  border-color: color-mix(in srgb, var(--md-error) 30%, var(--outline-subtle));
+.m3-item-card.tier-overdue::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4.5px;
+  background: var(--md-error);
+}
+
+/* Tier 2: Today / Imminent — Warm Amber (or Clash Accent) Spotlight Rail */
+.m3-item-card.tier-today {
+  padding-left: 19px;
+  background-image: linear-gradient(
+    96deg,
+    color-mix(in srgb, var(--md-amber) 7.5%, transparent) 0%,
+    transparent 46%
+  );
+  border-color: color-mix(in srgb, var(--md-amber) 34%, var(--outline-subtle));
   box-shadow:
-    0 1px 1px light-dark(rgba(179, 38, 30, 0.04), rgba(0, 0, 0, 0.44)),
-    0 8px 22px -12px light-dark(rgba(179, 38, 30, 0.14), rgba(242, 184, 181, 0.16)),
-    inset 0 1px 0 color-mix(in srgb, var(--md-error) 24%, transparent);
+    0 1px 2px light-dark(rgba(154, 80, 0, 0.05), rgba(0, 0, 0, 0.45)),
+    0 10px 26px -12px light-dark(rgba(154, 80, 0, 0.16), rgba(255, 183, 77, 0.15)),
+    inset 0 1px 0 color-mix(in srgb, var(--md-amber) 22%, transparent);
+}
+
+.m3-item-card.tier-today::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--md-amber);
+}
+
+/* Tier 3: Important / High-Stakes / Tomorrow — Crisp Primary Edge Accent */
+.m3-item-card.tier-important {
+  border-color: color-mix(in srgb, var(--md-primary) 24%, var(--outline-subtle));
+  box-shadow:
+    0 1px 1px light-dark(rgba(11, 87, 208, 0.04), rgba(0, 0, 0, 0.44)),
+    0 8px 22px -12px light-dark(rgba(11, 87, 208, 0.14), rgba(168, 199, 250, 0.12)),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.1));
+}
+
+.m3-item-card.is-event.tier-calm {
+  border-color: light-dark(
+    color-mix(in srgb, var(--md-primary) 13%, rgba(15, 23, 42, 0.055)),
+    color-mix(in srgb, var(--md-primary) 18%, rgba(255, 255, 255, 0.075))
+  );
 }
 
 .m3-item-card.is-done {
@@ -622,7 +674,7 @@ textarea:focus-visible {
 
 .m3-card-leading {
   flex-shrink: 0;
-  padding-top: 1px;
+  padding-top: 2px;
 }
 
 .m3-checkbox-hit {
@@ -645,7 +697,7 @@ textarea:focus-visible {
   width: 21px;
   height: 21px;
   border-radius: 50%;
-  border: 1.75px solid light-dark(rgba(26, 28, 30, 0.26), rgba(227, 230, 236, 0.3));
+  border: 1.85px solid light-dark(rgba(26, 28, 30, 0.28), rgba(227, 230, 236, 0.32));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -654,9 +706,14 @@ textarea:focus-visible {
   transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.m3-checkbox-hit.urgent:not(.checked):not(.overdue) .m3-checkbox-circle {
+  border-color: var(--md-amber);
+  background: color-mix(in srgb, var(--md-amber) 9%, transparent);
+}
+
 .m3-checkbox-hit.overdue .m3-checkbox-circle {
   border-color: var(--md-error);
-  background: color-mix(in srgb, var(--md-error) 7%, transparent);
+  background: color-mix(in srgb, var(--md-error) 10%, transparent);
 }
 
 .m3-checkbox-hit.checked .m3-checkbox-circle {
@@ -667,7 +724,7 @@ textarea:focus-visible {
 
 /* Architectural Vertical Light Pillar for Scheduled Events */
 .m3-event-pillar-wrap {
-  width: 20px;
+  width: 18px;
   height: 22px;
   margin-left: -2px;
   display: inline-flex;
@@ -677,15 +734,20 @@ textarea:focus-visible {
 
 .m3-event-pillar {
   width: 3.5px;
-  height: 19px;
+  height: 20px;
   border-radius: 99px;
   background: var(--md-primary);
   box-shadow: 0 0 10px color-mix(in srgb, var(--md-primary) 42%, transparent);
 }
 
+.m3-item-card.tier-today .m3-event-pillar {
+  background: var(--md-amber);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--md-amber) 48%, transparent);
+}
+
 .m3-item-card.is-overdue .m3-event-pillar {
   background: var(--md-error);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--md-error) 44%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--md-error) 50%, transparent);
 }
 
 .m3-item-card.is-done .m3-event-pillar {
@@ -706,25 +768,76 @@ textarea:focus-visible {
   text-align: left;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
 }
 
 .m3-card-top {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 14px;
+  gap: 12px;
 }
 
 .m3-card-title-col {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* Prominent Alert Eyebrow Badge for Overdue / Imminent / Today / High-Stakes */
+.m3-alert-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  font-size: 10.8px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.m3-alert-eyebrow svg {
+  flex-shrink: 0;
+}
+
+.m3-eyebrow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.m3-alert-eyebrow.tone-overdue {
+  background: var(--md-error);
+  color: light-dark(#ffffff, #3b0805);
+}
+
+.m3-alert-eyebrow.tone-imminent {
+  background: var(--md-amber);
+  color: light-dark(#ffffff, #2c1600);
+}
+
+.m3-alert-eyebrow.tone-today {
+  background: var(--md-amber-container);
+  color: var(--md-on-amber-container);
+  border: 1px solid color-mix(in srgb, var(--md-amber) 32%, transparent);
+}
+
+.m3-alert-eyebrow.tone-important {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
 }
 
 .m3-card-title {
-  font-size: 15.6px;
-  font-weight: 600;
-  line-height: 1.4;
+  font-size: 15.8px;
+  font-weight: 650;
+  line-height: 1.38;
   letter-spacing: -0.018em;
   color: var(--text-primary);
   word-break: break-word;
@@ -736,32 +849,70 @@ textarea:focus-visible {
   overflow: hidden;
 }
 
+.m3-item-card.tier-overdue .m3-card-title,
+.m3-item-card.tier-today .m3-card-title {
+  font-weight: 700;
+}
+
 .m3-item-card.is-done .m3-card-title {
   text-decoration: line-through;
   color: var(--text-secondary);
   font-weight: 500;
 }
 
-/* Swiss-Precision Right-Aligned Typographic Time Scale (Zero Heavy Pill Boxes) */
+/* Bold High-Legibility Right Time Anchor (Large Clock + Clear Date Pill) */
 .m3-time-anchor {
   flex-shrink: 0;
-  max-width: 112px;
+  min-width: 74px;
+  max-width: 128px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 2px;
-  padding-top: 1px;
+  padding: 6px 11px;
+  border-radius: 14px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--md-surface-container) 82%, var(--md-surface-lowest));
+  border: 1px solid color-mix(in srgb, var(--outline-subtle) 115%, transparent);
+  color: var(--text-primary);
+}
+
+.m3-time-anchor.is-anytime {
+  min-width: 0;
+  padding: 4px 9px;
+  background: var(--md-surface-low);
+  border-color: transparent;
+}
+
+.m3-time-anchor.tone-primary {
+  background: color-mix(in srgb, var(--md-primary-container) 88%, var(--md-surface-lowest));
+  border: 1px solid color-mix(in srgb, var(--md-primary) 24%, transparent);
+  color: var(--md-on-primary-container);
+}
+
+.m3-time-anchor.tone-today {
+  background: var(--md-amber-container);
+  border: 1px solid color-mix(in srgb, var(--md-amber) 38%, transparent);
+  color: var(--md-on-amber-container);
+}
+
+.m3-time-anchor.tone-overdue {
+  background: var(--md-error-container);
+  border: 1px solid color-mix(in srgb, var(--md-error) 42%, transparent);
+  color: var(--md-on-error-container);
 }
 
 .m3-time-clock {
-  font-size: 15.8px;
-  font-weight: 650;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
+  font-size: 17.5px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
   white-space: nowrap;
+}
+
+.m3-time-anchor.tone-muted .m3-time-clock {
+  font-weight: 750;
   color: var(--text-primary);
 }
 
@@ -769,13 +920,12 @@ textarea:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: 3px;
   max-width: 100%;
-  font-size: 11px;
-  font-weight: 550;
+  font-size: 11.5px;
+  font-weight: 700;
   line-height: 1.2;
-  letter-spacing: 0.005em;
-  color: var(--text-tertiary);
+  opacity: 0.92;
 }
 
 .m3-time-sub-text {
@@ -784,51 +934,19 @@ textarea:focus-visible {
   text-overflow: ellipsis;
 }
 
-.m3-time-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: currentColor;
-}
-
 .m3-time-anytime {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--text-tertiary);
-  padding-top: 3px;
-}
-
-.m3-time-anchor.tone-overdue .m3-time-clock,
-.m3-time-anchor.tone-overdue .m3-time-sub {
-  color: var(--md-error);
-}
-
-.m3-time-anchor.tone-today .m3-time-clock,
-.m3-time-anchor.tone-today .m3-time-sub {
-  color: var(--md-amber);
-}
-
-.m3-time-anchor.tone-primary .m3-time-clock {
-  color: var(--md-primary);
-}
-
-.m3-time-anchor.tone-primary .m3-time-sub {
-  color: color-mix(in srgb, var(--md-primary) 78%, var(--text-tertiary));
-}
-
-.m3-time-anchor.tone-muted .m3-time-clock {
+  font-size: 12px;
+  font-weight: 650;
   color: var(--text-secondary);
-  font-weight: 600;
 }
 
-/* Airy Editorial Summary & Architectural Inline Metadata */
+/* Concise AI Summary (Short, Crisp, Never Bloated) */
 .m3-summary-text {
   margin: 0;
   width: 100%;
   min-width: 0;
   font-size: 13px;
-  line-height: 1.54;
+  line-height: 1.48;
   color: var(--text-secondary);
   word-break: break-word;
   overflow-wrap: anywhere;
@@ -839,70 +957,81 @@ textarea:focus-visible {
   overflow: hidden;
 }
 
+.m3-summary-text.is-callout {
+  padding-left: 9px;
+  border-left: 2.5px solid color-mix(in srgb, var(--md-primary) 45%, transparent);
+  color: light-dark(#2b2f36, #d0d5df);
+  font-weight: 500;
+}
+
+.m3-item-card.tier-overdue .m3-summary-text.is-callout {
+  border-left-color: color-mix(in srgb, var(--md-error) 75%, transparent);
+}
+
+.m3-item-card.tier-today .m3-summary-text.is-callout {
+  border-left-color: color-mix(in srgb, var(--md-amber) 75%, transparent);
+}
+
+/* Prominent Large Location, Dual-Time & Linked Chips */
 .m3-card-meta-line {
   width: 100%;
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px 7px;
+  gap: 7px;
   padding-top: 2px;
 }
 
-.m3-meta-inline {
+.m3-meta-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5.5px;
   max-width: 100%;
   min-width: 0;
-  font-size: 12px;
-  font-weight: 500;
+  padding: 5.5px 11px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 700;
   line-height: 1.3;
-  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
 
-.m3-meta-inline svg {
+.m3-meta-chip svg {
   flex-shrink: 0;
-  opacity: 0.72;
 }
 
-.m3-meta-inline.is-location svg {
-  color: var(--md-primary);
-  opacity: 0.85;
-}
-
-.m3-meta-inline.is-dual svg {
-  color: var(--md-clash);
-  opacity: 0.88;
-}
-
-.m3-meta-inline span {
+.m3-meta-chip span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.m3-meta-dot {
-  font-size: 11px;
-  color: var(--text-tertiary);
-  opacity: 0.65;
-  user-select: none;
+.m3-meta-chip.is-location {
+  background: color-mix(in srgb, var(--md-secondary-container) 86%, var(--md-surface-lowest));
+  color: var(--md-on-secondary-container);
+  border: 1px solid color-mix(in srgb, var(--md-primary) 20%, transparent);
+}
+
+.m3-meta-chip.is-dual {
+  background: var(--md-clash-container);
+  color: var(--md-on-clash-container);
+  border: 1px solid color-mix(in srgb, var(--md-clash) 26%, transparent);
 }
 
 .m3-meta-outline-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 4.5px;
   max-width: 100%;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.35;
+  padding: 4.5px 10px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
   color: var(--md-primary);
-  background: color-mix(in srgb, var(--md-primary) 7%, transparent);
-  border: 1px solid color-mix(in srgb, var(--md-primary) 22%, transparent);
+  background: color-mix(in srgb, var(--md-primary) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--md-primary) 28%, transparent);
 }
 
 .m3-meta-outline-chip svg {
@@ -4730,21 +4859,46 @@ dialog.sheet-dialog::backdrop {
   border: 1px solid light-dark(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.14));
 }
 
-/* Curated Clash Accents on Pure Surfaces (Point-Focus Luxury, Never Muddy Washes) */
-:root[data-palette]:not([data-palette='classic']) .m3-item-card.is-task:not(.is-done):not(.is-overdue) {
+/* Curated Clash Accents on Pure Surfaces + High-Contrast Today Spotlight */
+:root[data-palette]:not([data-palette='classic']) .m3-item-card.is-task.tier-calm {
   border-color: light-dark(
-    color-mix(in srgb, var(--md-clash) 15%, rgba(15, 23, 42, 0.055)),
-    color-mix(in srgb, var(--md-clash) 20%, rgba(255, 255, 255, 0.07))
+    color-mix(in srgb, var(--md-clash) 14%, rgba(15, 23, 42, 0.055)),
+    color-mix(in srgb, var(--md-clash) 18%, rgba(255, 255, 255, 0.075))
   );
 }
 
-:root[data-palette]:not([data-palette='classic']) .m3-time-anchor.tone-today .m3-time-clock,
-:root[data-palette]:not([data-palette='classic']) .m3-time-anchor.tone-today .m3-time-sub {
-  color: var(--md-clash);
+:root[data-palette]:not([data-palette='classic']) .m3-item-card.tier-today {
+  background-image: linear-gradient(
+    96deg,
+    color-mix(in srgb, var(--md-clash) 8.5%, transparent) 0%,
+    transparent 46%
+  );
+  border-color: color-mix(in srgb, var(--md-clash) 34%, var(--outline-subtle));
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-item-card.tier-today::before,
+:root[data-palette]:not([data-palette='classic']) .m3-item-card.tier-today .m3-event-pillar {
+  background: var(--md-clash);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-alert-eyebrow.tone-imminent {
+  background: var(--md-clash);
+  color: var(--md-on-clash);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-alert-eyebrow.tone-today,
+:root[data-palette]:not([data-palette='classic']) .m3-time-anchor.tone-today {
+  background: var(--md-clash-container);
+  color: var(--md-on-clash-container);
+  border-color: color-mix(in srgb, var(--md-clash) 34%, transparent);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-item-card.tier-today .m3-summary-text.is-callout {
+  border-left-color: color-mix(in srgb, var(--md-clash) 74%, transparent);
 }
 
 :root[data-palette]:not([data-palette='classic']) .m3-checkbox-hit:not(.checked):not(.overdue) .m3-checkbox-circle {
-  border-color: color-mix(in srgb, var(--md-clash) 72%, transparent);
+  border-color: color-mix(in srgb, var(--md-clash) 74%, transparent);
 }
 
 :root[data-palette]:not([data-palette='classic']) .m3-checkbox-hit.checked .m3-checkbox-circle {
@@ -4797,6 +4951,47 @@ dialog.sheet-dialog::backdrop {
   background: var(--md-clash-container);
   padding: 7px 11px;
   border-radius: 12px;
+}
+
+/* Detail View: AI Concise Summary Card & Edit Char Counter */
+.m3-detail-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 15px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--md-primary-container) 42%, var(--md-surface-lowest));
+  border: 1px solid color-mix(in srgb, var(--md-primary) 20%, transparent);
+}
+
+.m3-detail-notes-head.is-ai {
+  color: var(--md-primary);
+}
+
+.m3-detail-summary-body {
+  font-size: 14.2px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.m3-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.m3-char-counter {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+
+.m3-char-counter.warn {
+  color: var(--md-amber);
 }
 
 /* Update Checker Badges, Progress Bar & Release Notes */

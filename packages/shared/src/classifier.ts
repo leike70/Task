@@ -182,6 +182,7 @@ export function reconcileCandidates(params: {
           kind: cand.kind === 'event' ? 'event' : 'task',
           title: cleanTitle,
           location: cand.location?.trim() || undefined,
+          summary: cand.summary?.trim() || undefined,
           notes: cand.notes?.trim() || undefined,
           dueAt: cand.dueAt ?? null,
           startAt: cand.startAt ?? null,
@@ -207,6 +208,7 @@ export function reconcileCandidates(params: {
         const dueId = createId('item');
         const baseFields = {
           location: cand.location?.trim() || undefined,
+          summary: cand.summary?.trim() || undefined,
           notes: cand.notes?.trim() || undefined,
           tags: cleanTags,
           status: 'active' as const,
@@ -247,6 +249,7 @@ export function reconcileCandidates(params: {
           kind: cand.kind === 'event' ? 'event' : 'task',
           title: cleanTitle,
           location: cand.location?.trim() || undefined,
+          summary: cand.summary?.trim() || undefined,
           notes: cand.notes?.trim() || undefined,
           dueAt: cand.dueAt ?? null,
           startAt: cand.startAt ?? null,

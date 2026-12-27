@@ -9,6 +9,9 @@ export interface Item {
   title: string;
   /** Optional physical location or online platform (e.g. 教三201 / 腾讯会议 / MOOC) */
   location?: string;
+  /** Concise AI-generated summary (<=35 chars) displayed on Home/Calendar cards */
+  summary?: string;
+  /** Full original text / detailed instructions shown in item detail & edit view */
   notes?: string;
   /** ISO 8601 datetime string for tasks (deadline) or point-in-time events */
   dueAt?: string | null;
@@ -71,6 +74,7 @@ export interface PendingReview {
     kind: ItemKind;
     title: string;
     location?: string;
+    summary?: string;
     notes?: string;
     dueAt?: string | null;
     startAt?: string | null;
@@ -146,6 +150,7 @@ export interface ExtractedItemCandidate {
   kind: ItemKind;
   title: string;
   location?: string;
+  summary?: string;
   notes?: string;
   dueAt?: string | null;
   startAt?: string | null;

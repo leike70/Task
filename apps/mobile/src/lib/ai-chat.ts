@@ -37,6 +37,7 @@ export interface DsToolExecutors {
     kind: Item['kind'];
     title: string;
     location?: string;
+    summary?: string;
     notes?: string;
     dueAt?: string | null;
     startAt?: string | null;
@@ -45,7 +46,9 @@ export interface DsToolExecutors {
   }) => { id: string; title: string };
   updateItem?: (
     itemId: string,
-    patch: Partial<Pick<Item, 'title' | 'status' | 'location' | 'notes' | 'dueAt' | 'startAt' | 'tags'>>
+    patch: Partial<
+      Pick<Item, 'title' | 'status' | 'location' | 'summary' | 'notes' | 'dueAt' | 'startAt' | 'tags'>
+    >
   ) => { ok: boolean; message: string };
   deleteItem?: (itemId: string) => { ok: boolean; message: string };
   dispatchToPcDsh?: (input: {
@@ -130,7 +133,11 @@ const DS_AGENT_TOOLS = [
           },
           title: { type: 'string', description: '简洁明确的事项标题' },
           location: { type: 'string', description: '地点或平台（如 教三201、腾讯会议、MOOC）' },
-          notes: { type: 'string', description: '一句话总结或关键要求' },
+          summary: {
+            type: 'string',
+            description: 'AI总结简化版（严格15-30字内，一句说清核心要求/必带物，直接展示在首页卡片）',
+          },
+          notes: { type: 'string', description: '原文详细版（保留完整原始通知、具体要求、链接与细节）' },
           dueAt: {
             type: 'string',
             description: 'ISO 8601 带时区时间（如 2026-12-25T23:59:00+08:00），task 截止时间',
@@ -162,7 +169,8 @@ const DS_AGENT_TOOLS = [
           title: { type: 'string' },
           status: { type: 'string', enum: ['active', 'done'] },
           location: { type: 'string' },
-          notes: { type: 'string' },
+          summary: { type: 'string', description: 'AI总结简化版（30字内，显示在卡片）' },
+          notes: { type: 'string', description: '原文详细版' },
           dueAt: { type: 'string', nullable: true },
           startAt: { type: 'string', nullable: true },
           tags: { type: 'array', items: { type: 'string' } },
@@ -840,6 +848,7 @@ export async function sendBuiltInDsChat(params: {
               kind,
               title,
               location: typeof args.location === 'string' ? args.location : undefined,
+              summary: typeof args.summary === 'string' ? args.summary : undefined,
               notes: typeof args.notes === 'string' ? args.notes : undefined,
               dueAt: dueStr,
               startAt: startStr,
@@ -877,9 +886,13 @@ export async function sendBuiltInDsChat(params: {
             patch.location = args.location;
             changeHints.push(`地点：${args.location}`);
           }
+          if (typeof args.summary === 'string') {
+            patch.summary = args.summary;
+            changeHints.push('更新简化总结');
+          }
           if (typeof args.notes === 'string') {
             patch.notes = args.notes;
-            changeHints.push('更新备注');
+            changeHints.push('更新原文详细版');
           }
           if (args.dueAt === null || typeof args.dueAt === 'string') {
             patch.dueAt = args.dueAt;

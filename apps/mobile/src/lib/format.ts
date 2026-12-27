@@ -216,27 +216,44 @@ const EXPLICIT_LOCATION_RE = /(?:地点|位置|教室|场所|会议室|平台)\s
 const IMPLICIT_LOCATION_RE =
   /(腾讯会议\s*[\d\- ]{0,16}|Zoom\s*[\d\- ]{0,14}|飞书会议|钉钉会议|中国大学\s*MOOC|超星学习通|学习通|雨课堂|智慧树|MOOC|(?:主楼|教[一二三四五六七八九十\d]|教学楼|实验楼|逸夫楼|图书馆|报告厅|礼堂|办公楼|体育馆|科技楼|信息楼|综合楼|[A-Z]\d?楼)[A-Za-z0-9\-#室层楼]{0,10})/;
 
+function compactCardSummary(text?: string, title?: string): string | undefined {
+  const cleaned = text?.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return undefined;
+  if (title && cleaned === title.trim()) return undefined;
+  // Keep card summary crisp & scannable (single compact thought, never a wall of text)
+  const firstClause = cleaned.split(/[。！？\n]/).map((s) => s.trim()).find(Boolean) || cleaned;
+  const target = firstClause.length >= 8 && cleaned.length > 44 ? firstClause : cleaned;
+  if (target.length <= 44) return target;
+  return `${target.slice(0, 42).trimEnd()}…`;
+}
+
 /**
- * Extracts key scannable highlights (location/platform + concise summary) for an item card.
- * Works both with explicit item.location and legacy items whose location lives inside notes.
+ * Extracts key scannable highlights (location/platform + concise AI summary) for an item card.
+ * Prefers explicit item.summary (AI concise version); falls back gracefully to shortened legacy notes.
  */
-export function extractItemHighlights(item: Pick<Item, 'title' | 'location' | 'notes'>): ItemHighlights {
+export function extractItemHighlights(
+  item: Pick<Item, 'title' | 'location' | 'summary' | 'notes'>
+): ItemHighlights {
   const rawNotes = item.notes?.trim() ?? '';
+  const explicitSummary = item.summary?.replace(/\s+/g, ' ').trim();
   const explicitLoc = item.location?.trim();
-  const cleanSummary = (s?: string) => {
-    const t = s?.trim();
-    if (!t || t === item.title.trim()) return undefined;
-    return t;
+
+  const pickSummary = (fallbackText?: string) => {
+    if (explicitSummary) {
+      return explicitSummary === item.title.trim() ? undefined : explicitSummary;
+    }
+    return compactCardSummary(fallbackText, item.title);
   };
+
   if (explicitLoc) {
     return {
       location: explicitLoc,
-      summary: cleanSummary(rawNotes),
+      summary: pickSummary(rawNotes),
     };
   }
   if (!rawNotes) {
     const titleLoc = item.title.match(IMPLICIT_LOCATION_RE)?.[1]?.trim();
-    return { location: titleLoc || undefined, summary: undefined };
+    return { location: titleLoc || undefined, summary: pickSummary(undefined) };
   }
 
   const explicitMatch = rawNotes.match(EXPLICIT_LOCATION_RE);
@@ -249,7 +266,7 @@ export function extractItemHighlights(item: Pick<Item, 'title' | 'location' | 'n
       .trim();
     return {
       location: loc,
-      summary: cleanSummary(cleaned),
+      summary: pickSummary(cleaned),
     };
   }
 
@@ -257,8 +274,8 @@ export function extractItemHighlights(item: Pick<Item, 'title' | 'location' | 'n
   if (implicitMatch?.[1]) {
     const loc = implicitMatch[1].trim();
     const remainder = rawNotes === loc ? undefined : rawNotes;
-    return { location: loc, summary: cleanSummary(remainder) };
+    return { location: loc, summary: pickSummary(remainder) };
   }
 
-  return { summary: cleanSummary(rawNotes) };
+  return { summary: pickSummary(rawNotes) };
 }

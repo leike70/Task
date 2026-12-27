@@ -42,7 +42,9 @@ ${formatExistingItemsForPrompt(existingItems)}
    - 若时间表达模糊（如“过几天”、“大概下周吧”、“待定”），将 timeAmbiguous 设为 true 并在 conflictReason 简述原因。
 3. 若新素材是对「现有活跃事项」的改期、补充或高度重复：设置 action="update" 并填写 matchedItemId，以及简短的 conflictReason（例如“原周五汇报改期至下周一”）。否则 action="create"。
 4. 为每条事项打 1-2 个简短中文标签（tags），如 ["学业/MOOC"]、["项目"]、["生活"]、["考试"]、["竞赛"]。
-5. 尽量把「地点/线上平台」（如 "教三 201"、"腾讯会议 123-456"、"中国大学MOOC"、"学习通"）单独提取到 location 字段；在 notes 中用一句精炼的话概括核心内容、提交要求或关键注意事项（让用户在首页卡片一眼看清是什么事）。
+5. 尽量把「地点/线上平台」（如 "教三 201"、"腾讯会议 123-456"、"中国大学MOOC"、"学习通"）单独提取到 location 字段；同时区分以下两个文本字段：
+   - summary（AI 总结简化版）：**严格控制在 15~30 字以内**的一句话精简要点（直说最核心的动作、携带材料或注意事项），直接展示在首页卡片里，不要太长、不要照抄整段原文。
+   - notes（原文详细版）：保留完整原始通知内容、详细要求、细则、链接或全部注意事项，供点进详情页查阅。
 6. 只输出一个合法 JSON 对象，不要输出任何额外解释文字。格式：
 {
   "items": [
@@ -52,7 +54,8 @@ ${formatExistingItemsForPrompt(existingItems)}
       "kind": "task" | "event",
       "title": "简明清晰的标题（不超过36字）",
       "location": "地点、教室、会议室或提交平台（可选，无则省略或null）",
-      "notes": "一句话核心总结：要做什么、提交格式、携带材料或注意事项（强烈建议填写）",
+      "summary": "AI总结简化版：15~30字以内的一句话核心要点，直接显示在首页卡片（强烈建议填写）",
+      "notes": "原文详细版：保留完整通知原文、具体要求、材料清单与链接细节",
       "dueAt": "ISO字符串或null",
       "startAt": "ISO字符串或null",
       "endAt": "ISO字符串或null",
@@ -105,7 +108,11 @@ export function parseIntakeResponse(rawText: string): ExtractedItemCandidate[] {
         typeof entry.location === 'string' && entry.location.trim()
           ? entry.location.trim()
           : undefined,
-      notes: typeof entry.notes === 'string' ? entry.notes.trim() : undefined,
+      summary:
+        typeof entry.summary === 'string' && entry.summary.trim()
+          ? entry.summary.replace(/\s+/g, ' ').trim()
+          : undefined,
+      notes: typeof entry.notes === 'string' && entry.notes.trim() ? entry.notes.trim() : undefined,
       dueAt: typeof entry.dueAt === 'string' && entry.dueAt.trim() ? entry.dueAt.trim() : null,
       startAt: typeof entry.startAt === 'string' && entry.startAt.trim() ? entry.startAt.trim() : null,
       endAt: typeof entry.endAt === 'string' && entry.endAt.trim() ? entry.endAt.trim() : null,
