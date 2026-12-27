@@ -88,9 +88,8 @@ class ReminderSheetHolder(
         }
 
         if (parsed.metaTags.isNotEmpty()) {
-            val tagRow = LinearLayout(bodyContainer.context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            val tagCol = LinearLayout(bodyContainer.context).apply {
+                orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -98,30 +97,31 @@ class ReminderSheetHolder(
                     if (parsed.detailLine.isNotBlank()) topMargin = dpFn(9f)
                 }
             }
-            for ((index, tag) in parsed.metaTags.take(2).withIndex()) {
+            for ((index, tag) in parsed.metaTags.take(3).withIndex()) {
                 val isHighlight = index == 0
                 val pill = TextView(bodyContainer.context).apply {
                     text = tag
                     setTextColor(if (isHighlight) chipText else neutralChipText)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    maxLines = 1
+                    setLineSpacing(dpFn(2f).toFloat(), 1.0f)
+                    maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
                     background = GradientDrawable().apply {
                         setColor(if (isHighlight) chipBg else neutralChipBg)
                         cornerRadius = dpFn(10f).toFloat()
                     }
-                    setPadding(dpFn(10f), dpFn(5f), dpFn(10f), dpFn(5f))
+                    setPadding(dpFn(10f), dpFn(6f), dpFn(10f), dpFn(6f))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        if (index > 0) leftMargin = dpFn(8f)
+                        if (index > 0) topMargin = dpFn(6f)
                     }
                 }
-                tagRow.addView(pill)
+                tagCol.addView(pill)
             }
-            bodyContainer.addView(tagRow)
+            bodyContainer.addView(tagCol)
         }
 
         if (bodyContainer.childCount == 0) {
@@ -552,6 +552,8 @@ object ReminderCardViewFactory {
             setTextColor(accentText)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             background = GradientDrawable().apply {
                 setColor(clockBg)
                 cornerRadius = dp(99f).toFloat()
@@ -629,6 +631,8 @@ object ReminderCardViewFactory {
             setTextColor(primaryFg)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            minHeight = dp(50f)
+            setPadding(dp(18f), dp(12f), dp(18f), dp(12f))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(primaryStart, primaryEnd)
@@ -638,7 +642,7 @@ object ReminderCardViewFactory {
             elevation = dp(4f).toFloat()
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(50f)
+                ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
                 topMargin = dp(18f)
             }
@@ -664,11 +668,15 @@ object ReminderCardViewFactory {
             setTextColor(snoozeFg)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            minHeight = dp(45f)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = GradientDrawable().apply {
                 setColor(snoozeBg)
                 cornerRadius = dp(99f).toFloat()
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(45f), 1.3f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f).apply {
                 rightMargin = dp(8f)
             }
             setOnClickListener { callbacks.onSnoozeTenMinutes() }
@@ -681,11 +689,15 @@ object ReminderCardViewFactory {
             setTextColor(dismissFg)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            minHeight = dp(45f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
             background = GradientDrawable().apply {
                 setColor(dismissBg)
                 cornerRadius = dp(99f).toFloat()
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(45f), 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener { callbacks.onDismissConfirmed() }
         }
         attachPressScale(dismissBtn)

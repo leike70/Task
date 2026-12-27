@@ -763,14 +763,14 @@ export function SettingsSheet({
                 className={`m3-seg-btn ${draft.mailbox.mode === 'gist' ? 'active' : ''}`}
                 onClick={() => setDraft({ ...draft, mailbox: { ...draft.mailbox, mode: 'gist' } })}
               >
-                免费 Gist + 自动直连
+                Gist + 自动直连
               </button>
               <button
                 type="button"
                 className={`m3-seg-btn ${draft.mailbox.mode === 'http' ? 'active' : ''}`}
                 onClick={() => setDraft({ ...draft, mailbox: { ...draft.mailbox, mode: 'http' } })}
               >
-                自定义 HTTP 信箱
+                自定义 HTTP
               </button>
             </div>
           </div>
@@ -913,7 +913,7 @@ export function SettingsSheet({
                   onSaveSettings(next);
                 }}
               >
-                内置多模态 API（秒整理）
+                内置 API（秒整理）
               </button>
               <button
                 type="button"
@@ -927,7 +927,7 @@ export function SettingsSheet({
                   onSaveSettings(next);
                 }}
               >
-                电脑版 DSH 整理
+                电脑 DSH 整理
               </button>
             </div>
             <div className="m3-group-footer">
@@ -1242,7 +1242,7 @@ export function SettingsSheet({
               }}
             >
               {sendingInstantNotif ? <Loader2 size={15} className="spin" /> : <Zap size={15} />}
-              立即弹出提醒（通知 + 底部滑入弹窗）
+              立即测试弹窗（通知 + 底部弹窗）
             </button>
 
             <button
@@ -1263,7 +1263,7 @@ export function SettingsSheet({
               }}
             >
               {sendingTestNotif ? <Loader2 size={15} className="spin" /> : <Bell size={15} />}
-              5 秒精准闹钟测试（通知 + 底部弹窗）
+              5 秒精准闹钟测试
             </button>
 
             <button
@@ -1273,8 +1273,8 @@ export function SettingsSheet({
             >
               <ShieldCheck size={15} />
               {notifDiag?.canDrawOverlays
-                ? '后台底部弹窗权限（悬浮窗已开启）'
-                : '开启后台底部弹窗权限（允许显示在其他应用上层）'}
+                ? '软件外底部弹窗（已授权）'
+                : '开启软件外底部弹窗权限'}
             </button>
 
             <div className="m3-action-bar">
@@ -1284,7 +1284,7 @@ export function SettingsSheet({
                 style={{ flex: 1 }}
                 onClick={() => void openSystemNotificationSettings()}
               >
-                系统通知与横幅设置
+                通知与横幅设置
               </button>
               <button
                 type="button"
@@ -1435,7 +1435,7 @@ export function SettingsSheet({
               />
             </div>
 
-            <button type="button" className="m3-btn-primary" onClick={handleSaveDraft}>
+            <button type="button" className="m3-btn-filled" onClick={handleSaveDraft}>
               <Check size={16} />
               保存我的信息
             </button>
@@ -1454,7 +1454,7 @@ export function SettingsSheet({
         <div className="m3-sheet-stack m3-subpage-enter">
           <div className="m3-surface-card">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <div>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="m3-setting-title">岱宗盒子服务状态</div>
                 <div className="m3-setting-sub" style={{ marginTop: 2 }}>
                   {loadingSchoolStatus
@@ -1509,7 +1509,7 @@ export function SettingsSheet({
                   <div className="m3-action-bar">
                     <button
                       type="button"
-                      className="m3-btn-primary"
+                      className="m3-btn-filled"
                       style={{ flex: 1 }}
                       disabled={schoolSubmittingMfa || !schoolMfaCode.trim()}
                       onClick={async () => {
@@ -1577,7 +1577,7 @@ export function SettingsSheet({
                   </div>
                   <button
                     type="button"
-                    className="m3-btn-primary"
+                    className="m3-btn-filled"
                     disabled={schoolLoggingIn || !schoolUsername.trim() || !schoolPassword}
                     onClick={async () => {
                       setSchoolLoggingIn(true);
@@ -1696,7 +1696,7 @@ export function SettingsSheet({
           <div className="m3-action-bar">
             <button
               type="button"
-              className="m3-btn-primary"
+              className="m3-btn-filled"
               style={{ flex: 1 }}
               disabled={isSyncingSchool || !schoolStatus?.authenticated}
               onClick={() => void onSyncSchoolNow()}

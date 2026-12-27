@@ -255,9 +255,12 @@ textarea:focus-visible {
 .m3-date-sub {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+  column-gap: 6px;
   font-size: 13.5px;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
@@ -494,8 +497,10 @@ textarea:focus-visible {
 .m3-section-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   padding: 0 4px;
+  min-width: 0;
 }
 
 .m3-section-badge {
@@ -503,6 +508,7 @@ textarea:focus-visible {
   font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--text-primary);
+  flex-shrink: 0;
 }
 
 .m3-section-head.tone-overdue .m3-section-badge {
@@ -526,7 +532,10 @@ textarea:focus-visible {
 .m3-section-sub {
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.35;
   color: var(--text-secondary);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .m3-section-count {
@@ -693,6 +702,8 @@ textarea:focus-visible {
   letter-spacing: -0.01em;
   color: var(--text-primary);
   word-break: break-word;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -707,13 +718,13 @@ textarea:focus-visible {
 /* Right-Aligned Semantic Time Pill */
 .m3-time-pill {
   flex-shrink: 0;
-  min-width: 64px;
-  max-width: 96px;
+  min-width: 68px;
+  max-width: 118px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
-  gap: 1px;
+  gap: 2px;
   padding: 5px 10px;
   border-radius: 12px;
   font-variant-numeric: tabular-nums;
@@ -725,13 +736,19 @@ textarea:focus-visible {
   font-size: 14.5px;
   font-weight: 700;
   line-height: 1.15;
+  white-space: nowrap;
 }
 
 .m3-time-pill-date {
   font-size: 11px;
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 1.2;
   opacity: 0.88;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
 }
 
 .m3-time-pill.tone-overdue {
@@ -751,6 +768,9 @@ textarea:focus-visible {
 
 /* Dedicated Key Info Zone: Location Chip + Spacious 2-Line Summary */
 .m3-key-info-box {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -771,6 +791,11 @@ textarea:focus-visible {
   font-size: 12.5px;
   font-weight: 600;
   max-width: 100%;
+  min-width: 0;
+}
+
+.m3-location-chip svg {
+  flex-shrink: 0;
 }
 
 .m3-location-chip span {
@@ -781,10 +806,14 @@ textarea:focus-visible {
 
 .m3-summary-text {
   margin: 0;
+  width: 100%;
+  min-width: 0;
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.52;
   color: var(--text-secondary);
   word-break: break-word;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -890,7 +919,10 @@ textarea:focus-visible {
   background: var(--md-surface-lowest);
   border: 1px solid var(--outline-subtle);
   font-size: 14px;
+  line-height: 1.55;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .m3-empty-card {
@@ -969,17 +1001,23 @@ textarea:focus-visible {
 .m3-review-reason {
   font-size: 12px;
   font-weight: 600;
+  line-height: 1.45;
   color: var(--md-amber);
+  overflow-wrap: anywhere;
 }
 
 .m3-review-title {
   font-size: 15.5px;
   font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .m3-review-meta {
   font-size: 12.5px;
+  line-height: 1.45;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* ==========================================================================
@@ -1132,6 +1170,7 @@ textarea:focus-visible {
   bottom: calc(146px + var(--safe-bottom));
   transform: translateX(-50%);
   z-index: 60;
+  width: max-content;
   max-width: calc(100vw - 32px);
   padding: 12px 18px;
   border-radius: 14px;
@@ -1139,6 +1178,8 @@ textarea:focus-visible {
   color: light-dark(#ffffff, #1a1c1e);
   font-size: 13.5px;
   font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1235,9 +1276,13 @@ dialog.sheet-dialog::backdrop {
 .sheet-header .sheet-title {
   margin: 0;
   flex: 1;
+  min-width: 0;
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sheet-leading {
@@ -1376,15 +1421,22 @@ dialog.sheet-dialog::backdrop {
 .m3-setting-title {
   font-size: 15.5px;
   font-weight: 600;
+  line-height: 1.36;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .m3-setting-sub {
   font-size: 12.5px;
+  line-height: 1.45;
   color: var(--text-secondary);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .m3-setting-sub.online {
@@ -1451,21 +1503,26 @@ dialog.sheet-dialog::backdrop {
 }
 
 .m3-seg-btn {
-  height: 38px;
+  min-height: 38px;
   min-width: 0;
-  padding: 0 8px;
+  padding: 6px 8px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
+  line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--text-secondary);
   transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.m3-seg-btn svg {
+  flex-shrink: 0;
 }
 
 .m3-seg-btn.active {
@@ -1490,6 +1547,8 @@ dialog.sheet-dialog::backdrop {
 .m3-input,
 .m3-textarea {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 11px 14px;
   border-radius: 14px;
   border: 1px solid var(--outline-subtle);
@@ -1534,57 +1593,74 @@ dialog.sheet-dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
-.m3-btn-filled {
-  height: 48px;
-  padding: 0 22px;
+.m3-btn-filled,
+.m3-btn-primary {
+  min-height: 46px;
+  padding: 10px 18px;
   border-radius: 999px;
   background: var(--md-primary);
   color: var(--md-on-primary);
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 600;
+  line-height: 1.32;
+  text-align: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
+  min-width: 0;
   transition: transform 0.13s ease, opacity 0.14s ease;
 }
 
-.m3-btn-filled.compact {
-  height: 36px;
-  padding: 0 15px;
+.m3-btn-filled.compact,
+.m3-btn-primary.compact {
+  min-height: 36px;
+  padding: 7px 14px;
   font-size: 13px;
 }
 
-.m3-btn-filled:active:not(:disabled) {
+.m3-btn-filled:active:not(:disabled),
+.m3-btn-primary:active:not(:disabled) {
   transform: scale(0.97);
 }
 
-.m3-btn-filled:disabled {
+.m3-btn-filled:disabled,
+.m3-btn-primary:disabled {
   opacity: 0.42;
   cursor: not-allowed;
 }
 
 .m3-btn-tonal {
-  height: 48px;
-  padding: 0 18px;
+  min-height: 46px;
+  padding: 10px 16px;
   border-radius: 999px;
   background: var(--md-primary-container);
   color: var(--md-on-primary-container);
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.32;
+  text-align: center;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  min-width: 0;
   transition: transform 0.13s ease, opacity 0.14s ease;
 }
 
 .m3-btn-tonal.compact {
-  height: 36px;
-  padding: 0 14px;
+  min-height: 36px;
+  padding: 7px 13px;
   font-size: 13px;
+}
+
+.m3-btn-filled svg,
+.m3-btn-primary svg,
+.m3-btn-tonal svg {
+  flex-shrink: 0;
 }
 
 .m3-btn-tonal:active:not(:disabled) {
@@ -1756,9 +1832,17 @@ dialog.sheet-dialog::backdrop {
   border-radius: 14px;
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.48;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
+}
+
+.m3-inline-feedback svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .m3-inline-feedback.ok {
@@ -1853,15 +1937,22 @@ dialog.sheet-dialog::backdrop {
 .m3-dsh-hero-title {
   font-size: 15.5px;
   font-weight: 700;
+  line-height: 1.32;
+  overflow-wrap: anywhere;
 }
 
 .m3-dsh-hero-sub {
   font-size: 12.5px;
-  opacity: 0.84;
-  margin-top: 2px;
+  line-height: 1.42;
+  opacity: 0.86;
+  margin-top: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .m3-quick-grid {
@@ -1951,20 +2042,25 @@ dialog.sheet-dialog::backdrop {
 
 .m3-dispatch-sub {
   font-size: 13px;
+  line-height: 1.48;
   color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .m3-dispatch-summary {
   font-size: 13.5px;
-  line-height: 1.55;
+  line-height: 1.58;
   color: var(--text-primary);
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .m3-dispatch-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   font-size: 12px;
   color: var(--text-tertiary);
@@ -1976,7 +2072,12 @@ dialog.sheet-dialog::backdrop {
   background: var(--md-surface-low);
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
+  font-size: 13.5px;
+  line-height: 1.52;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
 }
 
 .m3-artifact-title {
@@ -2109,7 +2210,8 @@ dialog.sheet-dialog::backdrop {
 
 .m3-chat-switch-tab {
   height: 36px;
-  padding: 0 12px;
+  min-width: 0;
+  padding: 0 8px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -2117,6 +2219,7 @@ dialog.sheet-dialog::backdrop {
   gap: 6px;
   font-size: 13.5px;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--text-secondary);
   transition:
     background 0.2s cubic-bezier(0.2, 0, 0, 1),
@@ -2502,6 +2605,7 @@ dialog.sheet-dialog::backdrop {
 
 .m3-user-col {
   max-width: 84%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -2786,15 +2890,19 @@ dialog.sheet-dialog::backdrop {
 .m3-md-root {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
+  min-width: 0;
   font-size: 14.8px;
-  line-height: 1.66;
+  line-height: 1.68;
   color: inherit;
   word-break: break-word;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 
 .m3-md-p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .m3-md-heading {
@@ -2802,6 +2910,7 @@ dialog.sheet-dialog::backdrop {
   letter-spacing: -0.015em;
   color: var(--text-primary);
   margin-top: 4px;
+  overflow-wrap: anywhere;
 }
 
 .m3-md-heading.level-1 {
@@ -2821,15 +2930,63 @@ dialog.sheet-dialog::backdrop {
 
 .m3-md-list {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 20px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+}
+
+.m3-md-list li {
+  overflow-wrap: anywhere;
 }
 
 .m3-md-list li::marker {
   color: var(--chat-accent);
   font-weight: 700;
+}
+
+.m3-md-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 14px;
+  border: 1px solid var(--outline-subtle);
+  background: var(--md-surface-low);
+  -webkit-overflow-scrolling: touch;
+}
+
+.m3-md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.m3-md-table th,
+.m3-md-table td {
+  padding: 8px 11px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--outline-subtle);
+  overflow-wrap: break-word;
+  word-break: break-word;
+  min-width: 68px;
+}
+
+.m3-md-table th {
+  font-weight: 700;
+  color: var(--text-primary);
+  background: var(--md-surface-container);
+  white-space: nowrap;
+}
+
+.m3-md-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.m3-md-table tbody tr:nth-child(even) td {
+  background: light-dark(rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0.025));
 }
 
 .m3-md-quote {
@@ -2927,6 +3084,8 @@ dialog.sheet-dialog::backdrop {
   border-radius: 7px;
   background: var(--md-surface-container);
   color: var(--text-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .m3-bubble.user .m3-inline-code {
@@ -3001,6 +3160,7 @@ dialog.sheet-dialog::backdrop {
 .m3-turn-footer {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 7px;
   padding: 0 4px;
 }
@@ -3417,9 +3577,13 @@ dialog.sheet-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
+  flex: 1;
   font-size: 13px;
   font-weight: 700;
+  line-height: 1.35;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .m3-confirm-icon-badge {
@@ -4192,13 +4356,15 @@ dialog.sheet-dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 0 2px;
 }
 
 .m3-cal-agenda-title-wrap {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   min-width: 0;
 }
@@ -4232,29 +4398,35 @@ dialog.sheet-dialog::backdrop {
 
 .m3-cal-dual-time-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
 .m3-cal-time-field {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 6px 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px;
   border-radius: 12px;
   background: var(--md-surface-low);
   border: 1px solid var(--outline-subtle);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--text-secondary);
 }
 
 .m3-cal-time-field .m3-cal-time-input {
+  width: 100%;
+  min-width: 0;
+  margin-left: 0;
+  height: 28px;
   border: none;
   background: transparent;
   padding: 0;
-  font-size: 12.5px;
+  font-size: 14px;
+  font-weight: 700;
   color: var(--text-primary);
 }
 
@@ -4262,6 +4434,8 @@ dialog.sheet-dialog::backdrop {
    Dual Start / Due Time Pills & Editorial Stack
    ========================================================================== */
 .m3-key-info-pills {
+  width: 100%;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -4272,6 +4446,8 @@ dialog.sheet-dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
+  min-width: 0;
   padding: 3px 9px;
   border-radius: 999px;
   background: var(--md-clash-container);
@@ -4279,6 +4455,17 @@ dialog.sheet-dialog::backdrop {
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.m3-dual-time-chip svg {
+  flex-shrink: 0;
+}
+
+.m3-dual-time-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .m3-dual-time-stack {
@@ -4469,12 +4656,19 @@ dialog.sheet-dialog::backdrop {
   border: 1px solid light-dark(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.14));
 }
 
-:root[data-palette]:not([data-palette='classic']) .m3-item-card.is-event {
-  border-left: 3.5px solid var(--md-primary);
+:root[data-palette]:not([data-palette='classic']) .m3-item-card.is-task:not(.is-done):not(.is-overdue) {
+  overflow: hidden;
 }
 
-:root[data-palette]:not([data-palette='classic']) .m3-item-card.is-task:not(.is-done):not(.is-overdue) {
-  border-left: 3.5px solid var(--md-clash);
+:root[data-palette]:not([data-palette='classic']) .m3-item-card.is-task:not(.is-done):not(.is-overdue)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--md-clash);
 }
 
 :root[data-palette]:not([data-palette='classic']) .m3-time-pill.tone-today {
@@ -4496,7 +4690,7 @@ dialog.sheet-dialog::backdrop {
   background: var(--md-clash);
 }
 
-:root[data-palette]:not([data-palette='classic']) .m3-cal-cell.is-today:not(.is-selected) .m3-cal-day-num {
+:root[data-palette]:not([data-palette='classic']) .m3-cal-cell.is-today:not(.is-selected) .m3-cal-num {
   color: var(--md-clash);
   background: var(--md-clash-container);
 }

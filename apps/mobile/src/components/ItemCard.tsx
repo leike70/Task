@@ -90,9 +90,11 @@ export function ItemCard({
                 <span className="m3-time-pill-clock">{timeInfo.clock}</span>
                 <span className="m3-time-pill-date">
                   {overdue
-                    ? timeInfo.dayTag.replace('已', '')
+                    ? timeInfo.dayTag.replace('已', '').replace(/\s+/g, '')
                     : showDateInRightCol
-                      ? `${compactDate} ${timeInfo.dayTag}`
+                      ? timeInfo.tone === 'today' || timeInfo.tone === 'tomorrow' || timeInfo.tone === 'soon'
+                        ? `${compactDate} ${timeInfo.dayTag}`
+                        : shortDate
                       : shortDate}
                 </span>
               </div>

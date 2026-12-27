@@ -84,12 +84,18 @@ interface ChatViewProps {
 
 function renderInlineMarkdown(text: string): ReactNode {
   const tokenRegex =
-    /(\*\*[^*\n]+?\*\*|`[^`\n]+?`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>"'）)】》]+)/g;
+    /(\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|`[^`\n]+?`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s<>"'）)】》]+|\*(?!\s)[^*\n]+?(?<!\s)\*)/g;
   const parts = text.split(tokenRegex);
   return parts.map((part, idx) => {
     if (!part) return null;
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('~~') && part.endsWith('~~') && part.length > 4) {
+      return <del key={idx}>{part.slice(2, -2)}</del>;
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={idx}>{part.slice(1, -1)}</em>;
     }
     if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
       return (
@@ -164,6 +170,17 @@ function CodeBlockView({
   );
 }
 
+function splitTableCells(row: string): string[] {
+  const cleaned = row.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return cleaned.split('|').map((c) => c.trim());
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  const t = line.trim();
+  if (!t.includes('-')) return false;
+  return /^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(t);
+}
+
 function renderProseBlocks(raw: string, keyPrefix: string): ReactNode[] {
   const lines = raw.replace(/\r\n/g, '\n').split('\n');
   const nodes: ReactNode[] = [];
@@ -181,6 +198,52 @@ function renderProseBlocks(raw: string, keyPrefix: string): ReactNode[] {
     if (/^[-*_]{3,}$/.test(trimmed)) {
       nodes.push(<hr key={`${keyPrefix}-hr-${i}`} className="m3-md-hr" />);
       i += 1;
+      continue;
+    }
+
+    // Markdown pipe table (header row + separator row + optional data rows)
+    if (
+      trimmed.includes('|') &&
+      i + 1 < lines.length &&
+      isTableSeparatorLine(lines[i + 1] ?? '')
+    ) {
+      const headers = splitTableCells(trimmed);
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < lines.length) {
+        const rowTrim = (lines[i] ?? '').trim();
+        if (!rowTrim || !rowTrim.includes('|')) break;
+        if (isTableSeparatorLine(rowTrim)) {
+          i += 1;
+          continue;
+        }
+        bodyRows.push(splitTableCells(rowTrim));
+        i += 1;
+      }
+      nodes.push(
+        <div key={`${keyPrefix}-tbl-${i}`} className="m3-md-table-wrap">
+          <table className="m3-md-table">
+            <thead>
+              <tr>
+                {headers.map((h, hi) => (
+                  <th key={hi}>{renderInlineMarkdown(h)}</th>
+                ))}
+              </tr>
+            </thead>
+            {bodyRows.length > 0 && (
+              <tbody>
+                {bodyRows.map((row, ri) => (
+                  <tr key={ri}>
+                    {headers.map((_, ci) => (
+                      <td key={ci}>{renderInlineMarkdown(row[ci] ?? '')}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            )}
+          </table>
+        </div>
+      );
       continue;
     }
 
@@ -252,7 +315,12 @@ function renderProseBlocks(raw: string, keyPrefix: string): ReactNode[] {
     while (
       i < lines.length &&
       (lines[i] ?? '').trim() &&
-      !/^(#{1,4}\s+|>\s?|[-*•]\s+|\d+[.)]\s+|[-*_]{3,}$)/.test((lines[i] ?? '').trim())
+      !/^(#{1,4}\s+|>\s?|[-*•]\s+|\d+[.)]\s+|[-*_]{3,}$)/.test((lines[i] ?? '').trim()) &&
+      !(
+        (lines[i] ?? '').includes('|') &&
+        i + 1 < lines.length &&
+        isTableSeparatorLine(lines[i + 1] ?? '')
+      )
     ) {
       paraLines.push(lines[i] ?? '');
       i += 1;
@@ -302,7 +370,23 @@ function MarkdownMessage({
   }
 
   if (lastIndex < text.length) {
-    segments.push(...renderProseBlocks(text.slice(lastIndex), `seg-${segIndex++}`));
+    const tail = text.slice(lastIndex);
+    const openFence = tail.match(/^([\s\S]*?)```([\w+-]*)\n?([\s\S]*)$/);
+    if (openFence) {
+      if (openFence[1]) {
+        segments.push(...renderProseBlocks(openFence[1], `seg-${segIndex++}`));
+      }
+      segments.push(
+        <CodeBlockView
+          key={`code-${segIndex++}`}
+          lang={(openFence[2] ?? '').trim()}
+          code={(openFence[3] ?? '').replace(/\n$/, '')}
+          onCopyNotice={onCopyNotice}
+        />
+      );
+    } else {
+      segments.push(...renderProseBlocks(tail, `seg-${segIndex++}`));
+    }
   }
 
   return <div className="m3-md-root">{segments}</div>;
