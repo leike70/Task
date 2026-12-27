@@ -261,6 +261,7 @@ object ReminderCardViewFactory {
         handleBackKey: Boolean = false
     ): ReminderSheetHolder {
         val dark = resolveUseDarkTheme(context)
+        val palette = ExactReminderReceiver.getAppPalette(context)
         val dp = { value: Float ->
             TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP,
@@ -269,26 +270,113 @@ object ReminderCardViewFactory {
             ).toInt()
         }
 
+        // Palette-aware color-clash tokens synchronized with the web app
+        val accentTextHex: String
+        val primaryStartHex: String
+        val primaryEndHex: String
+        val primaryFgHex: String
+        val snoozeBgHex: String
+        val snoozeFgHex: String
+        val iconStartHex: String
+        val iconEndHex: String
+        val cardTopHex: String
+        val clockBgHex: String
+
+        when (palette) {
+            "klein_orange" -> {
+                cardTopHex = if (dark) "#1A223D" else "#F2F5FF"
+                iconStartHex = if (dark) "#23356E" else "#DCE6FF"
+                iconEndHex = if (dark) "#1A2754" else "#C6D8FF"
+                accentTextHex = if (dark) "#8CB0FF" else "#194BFF"
+                clockBgHex = if (dark) "#3B241A" else "#FFE7DC"
+                primaryStartHex = if (dark) "#8CB0FF" else "#194BFF"
+                primaryEndHex = if (dark) "#6C95FF" else "#0F38CC"
+                primaryFgHex = if (dark) "#07174A" else "#FFFFFF"
+                snoozeBgHex = if (dark) "#3A2319" else "#FFE5DA"
+                snoozeFgHex = if (dark) "#FF9A70" else "#C83E0A"
+            }
+            "mint_magenta" -> {
+                cardTopHex = if (dark) "#142623" else "#EFFBF7"
+                iconStartHex = if (dark) "#183F37" else "#D2F5E9"
+                iconEndHex = if (dark) "#12302A" else "#B8EDD9"
+                accentTextHex = if (dark) "#52E5B7" else "#008764"
+                clockBgHex = if (dark) "#3D1B2C" else "#FCE0EC"
+                primaryStartHex = if (dark) "#52E5B7" else "#009872"
+                primaryEndHex = if (dark) "#2ECFA0" else "#00785A"
+                primaryFgHex = if (dark) "#04291E" else "#FFFFFF"
+                snoozeBgHex = if (dark) "#3D1B2C" else "#FCE0EC"
+                snoozeFgHex = if (dark) "#FF7EB4" else "#BE185D"
+            }
+            "matcha_amber" -> {
+                cardTopHex = if (dark) "#19241D" else "#F6F7F0"
+                iconStartHex = if (dark) "#213B2B" else "#DCEFE3"
+                iconEndHex = if (dark) "#192E21" else "#C6E5D1"
+                accentTextHex = if (dark) "#75D8A5" else "#1F6B48"
+                clockBgHex = if (dark) "#3B2D15" else "#FDECC8"
+                primaryStartHex = if (dark) "#75D8A5" else "#237850"
+                primaryEndHex = if (dark) "#55C48C" else "#185A3B"
+                primaryFgHex = if (dark) "#082918" else "#FFFFFF"
+                snoozeBgHex = if (dark) "#3B2D15" else "#FDECC8"
+                snoozeFgHex = if (dark) "#FBBF24" else "#B45309"
+            }
+            "violet_lime" -> {
+                cardTopHex = if (dark) "#211A34" else "#F5F2FF"
+                iconStartHex = if (dark) "#322559" else "#E9DEFF"
+                iconEndHex = if (dark) "#261B45" else "#DAC8FF"
+                accentTextHex = if (dark) "#C7A8FF" else "#6D28D9"
+                clockBgHex = if (dark) "#2A3615" else "#EBFCCB"
+                primaryStartHex = if (dark) "#C7A8FF" else "#7C3AED"
+                primaryEndHex = if (dark) "#A882FA" else "#5B21B6"
+                primaryFgHex = if (dark) "#210B47" else "#FFFFFF"
+                snoozeBgHex = if (dark) "#2A3615" else "#EBFCCB"
+                snoozeFgHex = if (dark) "#BEF264" else "#3F6212"
+            }
+            "crimson_gold" -> {
+                cardTopHex = if (dark) "#2B181D" else "#FDF4F5"
+                iconStartHex = if (dark) "#47212B" else "#FDE0E5"
+                iconEndHex = if (dark) "#361820" else "#FAC8D1"
+                accentTextHex = if (dark) "#FF8599" else "#C41E3A"
+                clockBgHex = if (dark) "#3A2B16" else "#FEF0D1"
+                primaryStartHex = if (dark) "#FF8599" else "#D92646"
+                primaryEndHex = if (dark) "#F5657E" else "#A6162F"
+                primaryFgHex = if (dark) "#3D0711" else "#FFFFFF"
+                snoozeBgHex = if (dark) "#3A2B16" else "#FEF0D1"
+                snoozeFgHex = if (dark) "#F5C469" else "#A15106"
+            }
+            else -> {
+                cardTopHex = if (dark) "#21293B" else "#F5F9FF"
+                iconStartHex = if (dark) "#243A61" else "#E8F0FE"
+                iconEndHex = if (dark) "#1A2B48" else "#D2E3FC"
+                accentTextHex = if (dark) "#9CC2FF" else "#0B57D0"
+                clockBgHex = if (dark) "#242D3F" else "#EEF3FB"
+                primaryStartHex = if (dark) "#B1CEFF" else "#1A73E8"
+                primaryEndHex = if (dark) "#8AB4F8" else "#0B57D0"
+                primaryFgHex = if (dark) "#052861" else "#FFFFFF"
+                snoozeBgHex = if (dark) "#23324D" else "#E8F0FE"
+                snoozeFgHex = if (dark) "#A8C7FA" else "#0B57D0"
+            }
+        }
+
         val scrimColor = if (dark) Color.parseColor("#8C04070E") else Color.parseColor("#540B172A")
-        val cardTopColor = if (dark) Color.parseColor("#21293B") else Color.parseColor("#F5F9FF")
+        val cardTopColor = Color.parseColor(cardTopHex)
         val cardBottomColor = if (dark) Color.parseColor("#161A23") else Color.parseColor("#FFFFFF")
         val cardStrokeColor = if (dark) Color.parseColor("#2F394F") else Color.parseColor("#DCE5F4")
         val textPrimary = if (dark) Color.parseColor("#F2F6FC") else Color.parseColor("#111827")
         val textSecondary = if (dark) Color.parseColor("#9DA8BC") else Color.parseColor("#5A667A")
         val handleColor = if (dark) Color.parseColor("#47536B") else Color.parseColor("#CBD5E1")
-        val iconStart = if (dark) Color.parseColor("#243A61") else Color.parseColor("#E8F0FE")
-        val iconEnd = if (dark) Color.parseColor("#1A2B48") else Color.parseColor("#D2E3FC")
-        val accentText = if (dark) Color.parseColor("#9CC2FF") else Color.parseColor("#0B57D0")
-        val clockBg = if (dark) Color.parseColor("#242D3F") else Color.parseColor("#EEF3FB")
+        val iconStart = Color.parseColor(iconStartHex)
+        val iconEnd = Color.parseColor(iconEndHex)
+        val accentText = Color.parseColor(accentTextHex)
+        val clockBg = Color.parseColor(clockBgHex)
         val closeBg = if (dark) Color.parseColor("#252C3B") else Color.parseColor("#F1F5F9")
         val closeFg = if (dark) Color.parseColor("#A6B1C4") else Color.parseColor("#64748B")
         val infoPanelBg = if (dark) Color.parseColor("#1D2330") else Color.parseColor("#F4F7FC")
         val infoPanelBorder = if (dark) Color.parseColor("#2B3448") else Color.parseColor("#E5ECF7")
-        val primaryStart = if (dark) Color.parseColor("#B1CEFF") else Color.parseColor("#1A73E8")
-        val primaryEnd = if (dark) Color.parseColor("#8AB4F8") else Color.parseColor("#0B57D0")
-        val primaryFg = if (dark) Color.parseColor("#052861") else Color.parseColor("#FFFFFF")
-        val snoozeBg = if (dark) Color.parseColor("#23324D") else Color.parseColor("#E8F0FE")
-        val snoozeFg = if (dark) Color.parseColor("#A8C7FA") else Color.parseColor("#0B57D0")
+        val primaryStart = Color.parseColor(primaryStartHex)
+        val primaryEnd = Color.parseColor(primaryEndHex)
+        val primaryFg = Color.parseColor(primaryFgHex)
+        val snoozeBg = Color.parseColor(snoozeBgHex)
+        val snoozeFg = Color.parseColor(snoozeFgHex)
         val dismissBg = if (dark) Color.parseColor("#232836") else Color.parseColor("#F1F5F9")
         val dismissFg = if (dark) Color.parseColor("#C1CADB") else Color.parseColor("#475569")
 

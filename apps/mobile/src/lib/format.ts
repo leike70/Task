@@ -94,9 +94,37 @@ export interface ItemTimeDisplay {
   dayTag: string;
   clock: string;
   tone: 'overdue' | 'today' | 'tomorrow' | 'soon' | 'future' | 'none';
+  hasDualTimes?: boolean;
+  startExactText?: string;
+  dueExactText?: string;
+  dualCompactLabel?: string;
 }
 
 export function formatItemTimeDisplay(item: Item, nowMs = Date.now()): ItemTimeDisplay {
+  const startMs = item.startAt ? Date.parse(item.startAt) : Number.NaN;
+  const dueMs = item.dueAt ? Date.parse(item.dueAt) : Number.NaN;
+  const hasValidStart = !Number.isNaN(startMs);
+  const hasValidDue = !Number.isNaN(dueMs);
+  const hasDualTimes = hasValidStart && hasValidDue && Math.abs(dueMs - startMs) >= 60_000;
+
+  const startExactText = hasValidStart ? formatExactDateTime(startMs, nowMs) : undefined;
+  const dueExactText = hasValidDue ? formatExactDateTime(dueMs, nowMs) : undefined;
+
+  let dualCompactLabel: string | undefined;
+  if (hasDualTimes) {
+    const sDate = new Date(startMs);
+    const dDate = new Date(dueMs);
+    const sameDay =
+      sDate.getFullYear() === dDate.getFullYear() &&
+      sDate.getMonth() === dDate.getMonth() &&
+      sDate.getDate() === dDate.getDate();
+    const sClock = formatTimeClock(item.startAt!);
+    const dClock = formatTimeClock(item.dueAt!);
+    dualCompactLabel = sameDay
+      ? `开始 ${sClock} · 截止 ${dClock}`
+      : `始 ${sDate.getMonth() + 1}/${sDate.getDate()} ${sClock} · 止 ${dDate.getMonth() + 1}/${dDate.getDate()} ${dClock}`;
+  }
+
   const ts = getPrimaryTimestamp(item);
   if (ts === null) {
     return {
@@ -115,27 +143,29 @@ export function formatItemTimeDisplay(item: Item, nowMs = Date.now()): ItemTimeD
   const exactText = endClock && item.kind === 'event' ? `${exactBase}–${endClock}` : exactBase;
   const diffDays = getCalendarDayDiff(ts, nowMs);
 
+  const extra = { hasDualTimes, startExactText, dueExactText, dualCompactLabel };
+
   if (isItemOverdue(item, nowMs)) {
     const dayTag = diffDays < 0 ? `已逾期 ${Math.abs(diffDays)} 天` : '已逾期（今日）';
-    return { hasTime: true, exactText, dayTag, clock, tone: 'overdue' };
+    return { hasTime: true, exactText, dayTag, clock, tone: 'overdue', ...extra };
   }
 
   if (diffDays < 0) {
-    return { hasTime: true, exactText, dayTag: `${Math.abs(diffDays)}天前`, clock, tone: 'future' };
+    return { hasTime: true, exactText, dayTag: `${Math.abs(diffDays)}天前`, clock, tone: 'future', ...extra };
   }
   if (diffDays === 0) {
-    return { hasTime: true, exactText, dayTag: '今天', clock, tone: 'today' };
+    return { hasTime: true, exactText, dayTag: '今天', clock, tone: 'today', ...extra };
   }
   if (diffDays === 1) {
-    return { hasTime: true, exactText, dayTag: '明天', clock, tone: 'tomorrow' };
+    return { hasTime: true, exactText, dayTag: '明天', clock, tone: 'tomorrow', ...extra };
   }
   if (diffDays === 2) {
-    return { hasTime: true, exactText, dayTag: '后天', clock, tone: 'soon' };
+    return { hasTime: true, exactText, dayTag: '后天', clock, tone: 'soon', ...extra };
   }
   if (diffDays === 3) {
-    return { hasTime: true, exactText, dayTag: '3天后', clock, tone: 'soon' };
+    return { hasTime: true, exactText, dayTag: '3天后', clock, tone: 'soon', ...extra };
   }
-  return { hasTime: true, exactText, dayTag: `${diffDays}天后`, clock, tone: 'future' };
+  return { hasTime: true, exactText, dayTag: `${diffDays}天后`, clock, tone: 'future', ...extra };
 }
 
 export function formatRelativeBadge(item: Item, nowMs = Date.now()): string {

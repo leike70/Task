@@ -64,7 +64,8 @@ export function ItemDetailSheet({
   const [kind, setKind] = useState<'task' | 'event'>('task');
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState('');
-  const [dateValue, setDateValue] = useState('');
+  const [startDateValue, setStartDateValue] = useState('');
+  const [dueDateValue, setDueDateValue] = useState('');
   const [tagsText, setTagsText] = useState('');
 
   useEffect(() => {
@@ -77,11 +78,8 @@ export function ItemDetailSheet({
     setKind(item.kind);
     setLocation(item.location ?? '');
     setNotes(item.notes ?? '');
-    setDateValue(
-      toDatetimeLocalValue(
-        item.kind === 'event' ? item.startAt ?? item.dueAt : item.dueAt ?? item.startAt
-      )
-    );
+    setStartDateValue(toDatetimeLocalValue(item.startAt));
+    setDueDateValue(toDatetimeLocalValue(item.dueAt));
     setTagsText(item.tags.join(', '));
   }, [item]);
 
@@ -101,7 +99,8 @@ export function ItemDetailSheet({
 
   const handleSave = () => {
     if (!title.trim()) return;
-    const iso = fromDatetimeLocalValue(dateValue);
+    const startIso = fromDatetimeLocalValue(startDateValue);
+    const dueIso = fromDatetimeLocalValue(dueDateValue);
     const tags = tagsText
       .split(/[,，\s]+/)
       .map((s) => s.replace(/^#/, '').trim())
@@ -111,24 +110,34 @@ export function ItemDetailSheet({
       kind,
       location: location.trim() || undefined,
       notes: notes.trim() || undefined,
-      dueAt: kind === 'task' ? iso : null,
-      startAt: kind === 'event' ? iso : null,
+      startAt: startIso,
+      dueAt: dueIso,
       tags,
     });
     setEditing(false);
-    onNotify('已保存修改');
+    onNotify('已保存修改（开始与截止时间均会按设置提醒）');
   };
 
   const handleQuickReschedule = (offsetDays: number, label: string) => {
-    const iso = buildQuickDateIso(
-      offsetDays,
-      item.kind === 'event' ? 14 : 23,
-      item.kind === 'event' ? 0 : 59
-    );
-    onUpdate(
-      item.id,
-      item.kind === 'event' ? { startAt: iso, dueAt: null } : { dueAt: iso, startAt: null }
-    );
+    const startMs = item.startAt ? Date.parse(item.startAt) : Number.NaN;
+    const dueMs = item.dueAt ? Date.parse(item.dueAt) : Number.NaN;
+    const hasStart = !Number.isNaN(startMs);
+    const hasDue = !Number.isNaN(dueMs);
+
+    if (hasStart && hasDue) {
+      const spanMs = dueMs - startMs;
+      const newStartIso = buildQuickDateIso(offsetDays, new Date(startMs).getHours(), new Date(startMs).getMinutes());
+      const newDueIso = new Date(Date.parse(newStartIso) + spanMs).toISOString();
+      onUpdate(item.id, { startAt: newStartIso, dueAt: newDueIso });
+    } else if (hasStart || (!hasDue && item.kind === 'event')) {
+      const base = hasStart ? new Date(startMs) : null;
+      const iso = buildQuickDateIso(offsetDays, base ? base.getHours() : 14, base ? base.getMinutes() : 0);
+      onUpdate(item.id, { startAt: iso });
+    } else {
+      const base = hasDue ? new Date(dueMs) : null;
+      const iso = buildQuickDateIso(offsetDays, base ? base.getHours() : 23, base ? base.getMinutes() : 59);
+      onUpdate(item.id, { dueAt: iso });
+    }
     onNotify(`已调整时间至${label}`);
   };
 
@@ -201,9 +210,27 @@ export function ItemDetailSheet({
                 <Clock size={17} />
               </span>
               <div className="m3-detail-row-body">
-                <div className="m3-detail-row-main">
-                  {timeInfo.hasTime ? timeInfo.exactText : '无固定截止日期（随时待办）'}
-                </div>
+                {timeInfo.hasDualTimes ? (
+                  <div className="m3-dual-time-stack">
+                    <div className="m3-dual-time-line">
+                      <span className="m3-time-role-tag start">开始</span>
+                      <span className="m3-detail-row-main">{timeInfo.startExactText}</span>
+                    </div>
+                    <div className="m3-dual-time-line">
+                      <span className="m3-time-role-tag due">截止</span>
+                      <span className="m3-detail-row-main">{timeInfo.dueExactText}</span>
+                    </div>
+                  </div>
+                ) : timeInfo.hasTime ? (
+                  <div className="m3-dual-time-line">
+                    <span className={`m3-time-role-tag ${item.startAt && !item.dueAt ? 'start' : 'due'}`}>
+                      {item.startAt && !item.dueAt ? '开始' : '截止'}
+                    </span>
+                    <span className="m3-detail-row-main">{timeInfo.exactText}</span>
+                  </div>
+                ) : (
+                  <div className="m3-detail-row-main">无固定时间（随时待办）</div>
+                )}
                 {!isDone && (
                   <div className="m3-detail-quick-dates">
                     <button
@@ -502,24 +529,48 @@ export function ItemDetailSheet({
 
           <div className="m3-surface-card">
             <div className="m3-field-block">
-              <label className="m3-field-label" htmlFor="detail-time">
-                {kind === 'event' ? '开始时间' : '截止时间（留空则为随时待办）'}
+              <label className="m3-field-label" htmlFor="detail-start-time">
+                开始时间（可选 · 开始前与到点均会提醒）
               </label>
               <input
-                id="detail-time"
+                id="detail-start-time"
                 type="datetime-local"
                 className="m3-input"
-                value={dateValue}
-                onChange={(e) => setDateValue(e.target.value)}
+                value={startDateValue}
+                onChange={(e) => setStartDateValue(e.target.value)}
               />
-              {dateValue && (
+              {startDateValue && (
                 <div className="m3-quick-presets">
                   <button
                     type="button"
                     className="m3-tonal-chip"
-                    onClick={() => setDateValue('')}
+                    onClick={() => setStartDateValue('')}
                   >
-                    清除日期（转为随时待办）
+                    清除开始时间
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="m3-field-block">
+              <label className="m3-field-label" htmlFor="detail-due-time">
+                截止时间（可选 · 截止前与到点也会独立提醒）
+              </label>
+              <input
+                id="detail-due-time"
+                type="datetime-local"
+                className="m3-input"
+                value={dueDateValue}
+                onChange={(e) => setDueDateValue(e.target.value)}
+              />
+              {dueDateValue && (
+                <div className="m3-quick-presets">
+                  <button
+                    type="button"
+                    className="m3-tonal-chip"
+                    onClick={() => setDueDateValue('')}
+                  >
+                    清除截止时间
                   </button>
                 </div>
               )}

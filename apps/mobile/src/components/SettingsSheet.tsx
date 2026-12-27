@@ -16,22 +16,19 @@ import {
   LogOut,
   Moon,
   Palette,
-  Plus,
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
-  Trash2,
   Upload,
   User,
   Wifi,
   Zap,
 } from 'lucide-react';
 import {
-  createId,
   type AppSettings,
   type BridgeHeartbeat,
-  type QuickAction,
+  type ColorPaletteId,
   type SchoolStatusSnapshot,
 } from '@shixiang/shared';
 import { testApiConnection } from '../lib/ai-chat';
@@ -62,7 +59,6 @@ export type SettingsSubPage =
   | 'api'
   | 'dsh'
   | 'preferences'
-  | 'actions'
   | 'theme'
   | 'notifications'
   | 'backup';
@@ -75,12 +71,11 @@ interface SettingsSheetProps {
   bridgeStatus: BridgeHeartbeat | null;
   directTunnelActive: boolean;
   itemsCount: number;
-  quickActions: QuickAction[];
   isSyncingSchool: boolean;
   onSyncSchoolNow: () => Promise<void>;
   onSaveSettings: (next: AppSettings) => void;
   onSetTheme: (theme: AppSettings['theme']) => void;
-  onSaveQuickActions: (next: QuickAction[]) => void;
+  onSetPalette: (palette: ColorPaletteId) => void;
   onExportBackup: () => string;
   onImportBackup: (rawJson: string) => { addedItems: number };
 }
@@ -96,6 +91,64 @@ const LEAD_TIME_OPTIONS = [
   { minutes: 0, label: '到点准时提醒' },
 ];
 
+const COLOR_PALETTES: Array<{
+  id: ColorPaletteId;
+  name: string;
+  tag: string;
+  primary: string;
+  clash: string;
+  surface: string;
+}> = [
+  {
+    id: 'classic',
+    name: '经典谷歌蓝',
+    tag: '克制极简 · 默认',
+    primary: '#0B57D0',
+    clash: '#4285F4',
+    surface: '#EDF3FC',
+  },
+  {
+    id: 'klein_orange',
+    name: '克莱因蓝 × 爱马仕橙',
+    tag: '美术馆高饱和撞色',
+    primary: '#194BFF',
+    clash: '#FF5A1F',
+    surface: '#F1F4FF',
+  },
+  {
+    id: 'mint_magenta',
+    name: '赛博薄荷 × 霓虹洋红',
+    tag: '先锋潮流极客撞色',
+    primary: '#009872',
+    clash: '#E11D74',
+    surface: '#EFFBF7',
+  },
+  {
+    id: 'matcha_amber',
+    name: '森林抹茶 × 焦糖琥珀',
+    tag: '日系杂志编辑画册',
+    primary: '#1F6B48',
+    clash: '#D97706',
+    surface: '#F5F6EF',
+  },
+  {
+    id: 'violet_lime',
+    name: '电光鸢尾 × 酸性柠檬',
+    tag: '高张力创意先锋',
+    primary: '#6D28D9',
+    clash: '#84CC16',
+    surface: '#F4F1FE',
+  },
+  {
+    id: 'crimson_gold',
+    name: '策展绯红 × 曜石暖金',
+    tag: '电影海报犀利对比',
+    primary: '#C41E3A',
+    clash: '#D97706',
+    surface: '#FBF3F4',
+  },
+];
+
 const PAGE_TITLES: Record<SettingsSubPage, string> = {
   root: '设置',
   profile: '我的信息',
@@ -103,8 +156,7 @@ const PAGE_TITLES: Record<SettingsSubPage, string> = {
   api: '内置 AI 接口',
   dsh: '电脑 DSH 连接',
   preferences: '对话与投递偏好',
-  actions: 'DSH 快捷指令',
-  theme: '外观与主题',
+  theme: '外观与撞色主题',
   notifications: '到期提醒',
   backup: '本地备份与恢复',
 };
@@ -117,12 +169,11 @@ export function SettingsSheet({
   bridgeStatus,
   directTunnelActive,
   itemsCount,
-  quickActions,
   isSyncingSchool,
   onSyncSchoolNow,
   onSaveSettings,
   onSetTheme,
-  onSaveQuickActions,
+  onSetPalette,
   onExportBackup,
   onImportBackup,
 }: SettingsSheetProps) {
@@ -134,8 +185,6 @@ export function SettingsSheet({
   const [pairJson, setPairJson] = useState('');
   const [pairNotice, setPairNotice] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
-  const [newActionTitle, setNewActionTitle] = useState('');
-  const [newActionPrompt, setNewActionPrompt] = useState('');
   const [testingApi, setTestingApi] = useState(false);
   const [apiTestResult, setApiTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [backupInput, setBackupInput] = useState('');
@@ -253,12 +302,16 @@ export function SettingsSheet({
       ? '已配对 · 当前离线（自动排队）'
       : '尚未配对电脑端';
 
-  const themeSubtitle =
+  const activePaletteId: ColorPaletteId = settings.palette ?? 'classic';
+  const activePaletteMeta =
+    COLOR_PALETTES.find((p) => p.id === activePaletteId) ?? COLOR_PALETTES[0]!;
+  const modeLabel =
     settings.theme === 'system'
-      ? `跟随系统（当前${osDark ? '深色' : '浅色'}）`
+      ? `自动（${osDark ? '深色' : '浅色'}）`
       : settings.theme === 'light'
-        ? '浅色 · Material 清爽模式'
-        : '深色 · Material 深炭护眼';
+        ? '浅色'
+        : '深色';
+  const themeSubtitle = `${modeLabel} · ${activePaletteMeta.name}`;
 
   const notifSubtitle = settings.notifications.enabled
     ? `已开启 · ${settings.notifications.leadMinutesBefore.length} 个提醒节点`
@@ -339,23 +392,6 @@ export function SettingsSheet({
     } finally {
       setTestingApi(false);
     }
-  };
-
-  const handleAddQuickAction = () => {
-    if (!newActionTitle.trim() || !newActionPrompt.trim()) return;
-    onSaveQuickActions([
-      ...quickActions,
-      {
-        id: createId('qa'),
-        title: newActionTitle.trim(),
-        subtitle: '自定义 DSH 指令',
-        icon: 'terminal',
-        prompt: newActionPrompt.trim(),
-        permission: draft.preferences?.defaultDshPermission ?? 'full',
-      },
-    ]);
-    setNewActionTitle('');
-    setNewActionPrompt('');
   };
 
   const handleToggleLeadMinutes = (minutes: number) => {
@@ -519,22 +555,11 @@ export function SettingsSheet({
                 </div>
                 <ChevronRight size={18} className="m3-chevron" />
               </button>
-
-              <button type="button" className="m3-setting-row" onClick={() => setPage('actions')}>
-                <span className="m3-tonal-icon tone-purple">
-                  <Zap size={18} />
-                </span>
-                <div className="m3-setting-copy">
-                  <span className="m3-setting-title">DSH 快捷指令</span>
-                  <span className="m3-setting-sub">已配置 {quickActions.length} 条一键指令</span>
-                </div>
-                <ChevronRight size={18} className="m3-chevron" />
-              </button>
             </div>
           </div>
 
           <div className="m3-sub-block">
-            <div className="m3-group-caption">通知与外观详情</div>
+            <div className="m3-group-caption">通知与外观创意</div>
             <div className="m3-list-group">
               <button
                 type="button"
@@ -556,7 +581,7 @@ export function SettingsSheet({
                   <Palette size={18} />
                 </span>
                 <div className="m3-setting-copy">
-                  <span className="m3-setting-title">外观与主题说明</span>
+                  <span className="m3-setting-title">外观与撞色主题</span>
                   <span className="m3-setting-sub">{themeSubtitle}</span>
                 </div>
                 <ChevronRight size={18} className="m3-chevron" />
@@ -1003,70 +1028,57 @@ export function SettingsSheet({
         </div>
       )}
 
-      {/* ==================== LEVEL 2: QUICK ACTIONS ==================== */}
-      {page === 'actions' && (
-        <div className="m3-sheet-stack m3-subpage-enter">
-          <div className="m3-sub-block">
-            <div className="m3-group-caption">已有指令（在底部「电脑 DSH」面板一键触发）</div>
-            <div className="m3-list-group">
-              {quickActions.map((qa) => (
-                <div key={qa.id} className="m3-setting-row">
-                  <div className="m3-setting-copy">
-                    <span className="m3-setting-title">{qa.title}</span>
-                    <span className="m3-setting-sub">{qa.prompt}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="m3-btn-danger-icon compact"
-                    aria-label={`删除 ${qa.title}`}
-                    onClick={() => onSaveQuickActions(quickActions.filter((x) => x.id !== qa.id))}
-                  >
-                    <Trash2 size={15} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="m3-surface-card">
-            <div className="m3-field-block">
-              <label className="m3-field-label" htmlFor="qa-title">
-                新建指令名称
-              </label>
-              <input
-                id="qa-title"
-                className="m3-input"
-                placeholder="如：查教务处最新通知"
-                value={newActionTitle}
-                onChange={(e) => setNewActionTitle(e.target.value)}
-              />
-            </div>
-            <div className="m3-field-block">
-              <label className="m3-field-label" htmlFor="qa-prompt">
-                给电脑版 DSH 的要求
-              </label>
-              <textarea
-                id="qa-prompt"
-                className="m3-textarea"
-                style={{ minHeight: 82 }}
-                placeholder="写明要电脑做什么、输出什么结果…"
-                value={newActionPrompt}
-                onChange={(e) => setNewActionPrompt(e.target.value)}
-              />
-            </div>
-            <button type="button" className="m3-btn-filled" onClick={handleAddQuickAction}>
-              <Plus size={16} />
-              添加到快捷指令
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== LEVEL 2: THEME ==================== */}
+      {/* ==================== LEVEL 2: THEME & CLASH PALETTE ==================== */}
       {page === 'theme' && (
         <div className="m3-sheet-stack m3-subpage-enter">
           <div className="m3-sub-block">
-            <div className="m3-group-caption">选择外观模式</div>
+            <div className="m3-group-caption">高级撞色主题配色（深/浅色双精调 · 实时同步提醒弹窗）</div>
+            <div className="m3-palette-grid">
+              {COLOR_PALETTES.map((pal) => {
+                const selected = activePaletteId === pal.id;
+                return (
+                  <button
+                    key={pal.id}
+                    type="button"
+                    className={`m3-palette-card ${selected ? 'is-selected' : ''}`}
+                    onClick={() => {
+                      onSetPalette(pal.id);
+                      setDraft((d) => ({ ...d, palette: pal.id }));
+                    }}
+                  >
+                    <div
+                      className="m3-palette-preview"
+                      style={{
+                        background: `linear-gradient(135deg, ${pal.primary} 0%, ${pal.primary} 56%, ${pal.clash} 56.5%, ${pal.clash} 100%)`,
+                      }}
+                    >
+                      <span
+                        className="m3-palette-orb"
+                        style={{ backgroundColor: pal.surface }}
+                      >
+                        <span
+                          className="m3-palette-orb-dot"
+                          style={{ backgroundColor: pal.clash }}
+                        />
+                      </span>
+                      {selected && (
+                        <span className="m3-palette-check">
+                          <Check size={12} strokeWidth={3} />
+                        </span>
+                      )}
+                    </div>
+                    <div className="m3-palette-meta">
+                      <span className="m3-palette-name">{pal.name}</span>
+                      <span className="m3-palette-tag">{pal.tag}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">明暗背景模式</div>
             <div className="m3-list-group">
               {(
                 [
@@ -1078,12 +1090,12 @@ export function SettingsSheet({
                   {
                     id: 'light',
                     title: '浅色模式',
-                    sub: 'Material 3 通透浅蓝灰画布 + 纯白大卡片',
+                    sub: '通透浅色画布 + 撞色高级对比',
                   },
                   {
                     id: 'dark',
                     title: '深色模式',
-                    sub: 'Material 3 柔和深炭画布，夜晚阅读不刺眼',
+                    sub: '柔和深炭暗幕 + 霓虹微光层次',
                   },
                 ] as const
               ).map((opt) => {

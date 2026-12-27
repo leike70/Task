@@ -104,13 +104,23 @@ export function ItemCard({
             )}
           </div>
 
-          {/* Dedicated Key Info Zone: Location Chip + Full 2-Line One-Sentence Summary */}
-          {(location || summary) && (
+          {/* Dedicated Key Info Zone: Dual Time Hint + Location Chip + Full 2-Line One-Sentence Summary */}
+          {(timeInfo.dualCompactLabel || location || summary) && (
             <div className="m3-key-info-box">
-              {location && (
-                <div className="m3-location-chip">
-                  <MapPin size={13} strokeWidth={2.2} />
-                  <span>{location}</span>
+              {(timeInfo.dualCompactLabel || location) && (
+                <div className="m3-key-info-pills">
+                  {timeInfo.dualCompactLabel && (
+                    <div className="m3-dual-time-chip">
+                      <Clock size={12} strokeWidth={2.2} />
+                      <span>{timeInfo.dualCompactLabel}</span>
+                    </div>
+                  )}
+                  {location && (
+                    <div className="m3-location-chip">
+                      <MapPin size={13} strokeWidth={2.2} />
+                      <span>{location}</span>
+                    </div>
+                  )}
                 </div>
               )}
               {summary && <p className="m3-summary-text">{summary}</p>}

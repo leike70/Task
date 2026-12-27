@@ -57,6 +57,7 @@ export const DEFAULT_QUICK_ACTIONS: QuickAction[] = [
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
+  palette: 'classic',
   api: {
     baseUrl: 'https://api.deepseek.com/v1',
     apiKey: '',
@@ -148,6 +149,7 @@ export async function loadPersistedState(): Promise<PersistedState> {
       settings: {
         ...DEFAULT_SETTINGS,
         ...raw.settings,
+        palette: raw.settings?.palette ?? DEFAULT_SETTINGS.palette,
         api: { ...DEFAULT_SETTINGS.api, ...raw.settings?.api },
         mailbox: { ...DEFAULT_SETTINGS.mailbox, ...raw.settings?.mailbox },
         notifications: { ...DEFAULT_SETTINGS.notifications, ...raw.settings?.notifications },

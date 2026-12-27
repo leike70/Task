@@ -70,7 +70,8 @@ export function CalendarView({
   const [addingOpen, setAddingOpen] = useState(false);
   const [quickTitle, setQuickTitle] = useState('');
   const [quickKind, setQuickKind] = useState<'task' | 'event'>('task');
-  const [quickTime, setQuickTime] = useState('14:00');
+  const [quickStartTime, setQuickStartTime] = useState('');
+  const [quickDueTime, setQuickDueTime] = useState('23:59');
 
   const touchStartXRef = useRef<number | null>(null);
   const nowMs = Date.now();
@@ -215,22 +216,40 @@ export function CalendarView({
     e.preventDefault();
     const title = quickTitle.trim();
     if (!title) return;
-    const [hh, mm] = quickTime.split(':').map(Number);
-    const target = new Date(
-      selectedDate.getFullYear(),
-      selectedDate.getMonth(),
-      selectedDate.getDate(),
-      Number.isFinite(hh) ? hh! : quickKind === 'event' ? 14 : 23,
-      Number.isFinite(mm) ? mm! : quickKind === 'event' ? 0 : 59,
-      0,
-      0
-    );
-    const iso = target.toISOString();
+    const makeIso = (timeStr: string): string | null => {
+      if (!timeStr.trim()) return null;
+      const [hh, mm] = timeStr.split(':').map(Number);
+      if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
+      return new Date(
+        selectedDate.getFullYear(),
+        selectedDate.getMonth(),
+        selectedDate.getDate(),
+        hh!,
+        mm!,
+        0,
+        0
+      ).toISOString();
+    };
+    let startAt = makeIso(quickStartTime);
+    let dueAt = makeIso(quickDueTime);
+    if (!startAt && !dueAt) {
+      const fallback = new Date(
+        selectedDate.getFullYear(),
+        selectedDate.getMonth(),
+        selectedDate.getDate(),
+        quickKind === 'event' ? 14 : 23,
+        quickKind === 'event' ? 0 : 59,
+        0,
+        0
+      ).toISOString();
+      if (quickKind === 'event') startAt = fallback;
+      else dueAt = fallback;
+    }
     onQuickCreateOnDate({
       kind: quickKind,
       title,
-      dueAt: quickKind === 'task' ? iso : null,
-      startAt: quickKind === 'event' ? iso : null,
+      startAt,
+      dueAt,
     });
     setQuickTitle('');
     setAddingOpen(false);
@@ -384,7 +403,8 @@ export function CalendarView({
                 className={`m3-tonal-chip ${quickKind === 'task' ? 'active' : ''}`}
                 onClick={() => {
                   setQuickKind('task');
-                  setQuickTime('23:59');
+                  setQuickStartTime('');
+                  setQuickDueTime('23:59');
                 }}
               >
                 <Check size={12} />
@@ -395,19 +415,35 @@ export function CalendarView({
                 className={`m3-tonal-chip ${quickKind === 'event' ? 'active' : ''}`}
                 onClick={() => {
                   setQuickKind('event');
-                  setQuickTime('14:00');
+                  setQuickStartTime('14:00');
+                  setQuickDueTime('');
                 }}
               >
                 <Calendar size={12} />
                 日程
               </button>
-              <input
-                type="time"
-                className="m3-cal-time-input"
-                value={quickTime}
-                onChange={(e) => setQuickTime(e.target.value)}
-                aria-label="时间"
-              />
+            </div>
+            <div className="m3-cal-dual-time-row">
+              <label className="m3-cal-time-field">
+                <span>开始</span>
+                <input
+                  type="time"
+                  className="m3-cal-time-input"
+                  value={quickStartTime}
+                  onChange={(e) => setQuickStartTime(e.target.value)}
+                  aria-label="开始时间"
+                />
+              </label>
+              <label className="m3-cal-time-field">
+                <span>截止</span>
+                <input
+                  type="time"
+                  className="m3-cal-time-input"
+                  value={quickDueTime}
+                  onChange={(e) => setQuickDueTime(e.target.value)}
+                  aria-label="截止时间"
+                />
+              </label>
             </div>
             <div className="m3-quick-todo-bar" style={{ boxShadow: 'none' }}>
               <input

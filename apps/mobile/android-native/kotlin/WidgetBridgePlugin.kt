@@ -114,7 +114,8 @@ class WidgetBridgePlugin : Plugin() {
     @PluginMethod
     fun setAppThemeMode(call: PluginCall) {
         val mode = call.getString("mode") ?: "system"
-        ExactReminderReceiver.setAppThemeMode(context, mode)
+        val palette = call.getString("palette")
+        ExactReminderReceiver.setAppThemeMode(context, mode, palette)
         call.resolve()
     }
 

@@ -297,8 +297,17 @@ export interface SchoolSyncPayload {
   warnings?: string[];
 }
 
+export type ColorPaletteId =
+  | 'classic'
+  | 'klein_orange'
+  | 'mint_magenta'
+  | 'matcha_amber'
+  | 'violet_lime'
+  | 'crimson_gold';
+
 export interface AppSettings {
   theme: 'system' | 'light' | 'dark';
+  palette?: ColorPaletteId;
   api: {
     baseUrl: string;
     apiKey: string;

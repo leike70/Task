@@ -8,7 +8,6 @@ import {
   getPrimaryTimestamp,
   isItemOverdue,
   type Item,
-  type QuickAction,
 } from '@shixiang/shared';
 import { CalendarView } from './components/CalendarView';
 import { CaptureSheet } from './components/CaptureSheet';
@@ -183,20 +182,6 @@ export function App() {
   const openSettingsAt = (page: SettingsSubPage = 'root') => {
     setSettingsInitialPage(page);
     setSettingsOpen(true);
-  };
-
-  const handleRunQuickAction = async (action: QuickAction) => {
-    try {
-      await store.triggerDshDispatch({
-        kind: 'quick_action',
-        title: action.title,
-        prompt: action.prompt,
-        permission: action.permission,
-        quickActionId: action.id,
-      });
-    } catch (err) {
-      store.showToast(err instanceof Error ? err.message : String(err));
-    }
   };
 
   const detailSourceIntake = useMemo(
@@ -428,15 +413,9 @@ export function App() {
         open={dispatchCenterOpen}
         onClose={() => setDispatchCenterOpen(false)}
         dispatches={store.dispatches}
-        quickActions={store.quickActions}
         bridgeStatus={store.bridgeStatus}
         directTunnelActive={store.directTunnelActive}
-        onRunQuickAction={(qa) => void handleRunQuickAction(qa)}
         onCancelDispatch={(id) => void store.cancelDshDispatch(id)}
-        onOpenSettingsActions={() => {
-          setDispatchCenterOpen(false);
-          openSettingsAt('actions');
-        }}
         onCopyText={(text, label) => {
           void navigator.clipboard?.writeText(text);
           store.showToast(`已复制${label}`);
@@ -451,12 +430,11 @@ export function App() {
         bridgeStatus={store.bridgeStatus}
         directTunnelActive={store.directTunnelActive}
         itemsCount={store.items.length}
-        quickActions={store.quickActions}
         isSyncingSchool={store.isSyncingSchool}
         onSyncSchoolNow={() => store.syncSchoolNow()}
         onSaveSettings={store.setSettings}
         onSetTheme={store.setTheme}
-        onSaveQuickActions={store.setQuickActions}
+        onSetPalette={store.setPalette}
         onExportBackup={store.exportBackupJson}
         onImportBackup={store.importBackupJson}
       />

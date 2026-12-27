@@ -13,6 +13,10 @@
         if (saved === 'light' || saved === 'dark') {
           document.querySelector('meta[name="color-scheme"]').content = saved;
         }
+        var pal = localStorage.getItem('app-palette');
+        if (pal) {
+          document.documentElement.dataset.palette = pal;
+        }
       } catch (e) {}
     </script>
     <meta name="theme-color" content="#F6F8FC" media="(prefers-color-scheme: light)" />

@@ -34,26 +34,36 @@ class ExactReminderReceiver : BroadcastReceiver() {
         private const val PREFS_NAME = "shixiang_exact_reminders_prefs"
         private const val KEY_REMINDERS_JSON = "reminders_json"
         private const val KEY_APP_THEME_MODE = "app_theme_mode"
+        private const val KEY_APP_PALETTE = "app_palette"
         private val firedTokens = HashSet<String>()
         private val mainHandler = Handler(Looper.getMainLooper())
 
-        fun setAppThemeMode(context: Context, mode: String) {
+        fun setAppThemeMode(context: Context, mode: String, palette: String? = null) {
             val normalized = when (mode.lowercase()) {
                 "light" -> "light"
                 "dark" -> "dark"
                 else -> "system"
             }
-            context.applicationContext
+            val editor = context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_APP_THEME_MODE, normalized)
-                .apply()
+            if (!palette.isNullOrBlank()) {
+                editor.putString(KEY_APP_PALETTE, palette.lowercase())
+            }
+            editor.apply()
         }
 
         fun getAppThemeMode(context: Context): String {
             return context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_APP_THEME_MODE, "system") ?: "system"
+        }
+
+        fun getAppPalette(context: Context): String {
+            return context.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_APP_PALETTE, "classic") ?: "classic"
         }
 
         private fun claimFireToken(token: String?): Boolean {

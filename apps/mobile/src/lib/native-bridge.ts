@@ -7,7 +7,7 @@ import {
   type AppSettings,
   type Item,
 } from '@shixiang/shared';
-import { extractItemHighlights, formatItemTimeDisplay } from './format';
+import { extractItemHighlights } from './format';
 
 export interface PickedChatFilePayload {
   fileName: string;
@@ -57,7 +57,7 @@ interface WidgetBridgePluginInterface {
     systemNowMs: number;
     fireAtMs: number;
   }>;
-  setAppThemeMode(options: { mode: 'light' | 'dark' | 'system' }): Promise<void>;
+  setAppThemeMode(options: { mode: 'light' | 'dark' | 'system'; palette?: string }): Promise<void>;
   syncExactReminders(options: {
     remindersJson: string;
   }): Promise<{ scheduledCount: number; systemNowMs: number; exact: boolean }>;
@@ -144,8 +144,8 @@ export async function consumePendingAndroidShare(): Promise<SharedIntentPayload 
   return null;
 }
 
-function stableReminderId(itemId: string, leadMinutes: number): number {
-  const key = `${itemId}:${leadMinutes}`;
+function stableReminderId(itemId: string, leadMinutes: number, anchor: 'start' | 'due'): number {
+  const key = `${itemId}:${anchor}:${leadMinutes}`;
   let hash = 0;
   for (let i = 0; i < key.length; i++) {
     hash = (hash * 31 + key.charCodeAt(i)) | 0;
@@ -236,39 +236,64 @@ export async function rescheduleLocalReminders(
 
     for (const item of items) {
       if (item.status !== 'active') continue;
-      const targetMs = getPrimaryTimestamp(item);
-      if (!targetMs || targetMs <= now + 2_000) continue;
+
+      const startMs = item.startAt ? Date.parse(item.startAt) : Number.NaN;
+      const dueMs = item.dueAt ? Date.parse(item.dueAt) : Number.NaN;
+      const hasStart = !Number.isNaN(startMs) && startMs > now + 2_000;
+      const hasDue = !Number.isNaN(dueMs) && dueMs > now + 2_000;
+
+      const anchors: Array<{ anchor: 'start' | 'due'; targetMs: number }> = [];
+      if (hasStart) {
+        anchors.push({ anchor: 'start', targetMs: startMs });
+      }
+      if (hasDue && (!hasStart || Math.abs(dueMs - startMs) >= 60_000)) {
+        anchors.push({ anchor: 'due', targetMs: dueMs });
+      }
+      if (anchors.length === 0) {
+        const fallbackMs = getPrimaryTimestamp(item);
+        if (fallbackMs && fallbackMs > now + 2_000) {
+          anchors.push({
+            anchor: item.kind === 'event' ? 'start' : 'due',
+            targetMs: fallbackMs,
+          });
+        }
+      }
+      if (anchors.length === 0) continue;
 
       const highlights = extractItemHighlights(item);
-      const timeInfo = formatItemTimeDisplay(item, now);
-      const bodyParts = [item.title];
-      if (highlights.location) bodyParts.push(`地点：${highlights.location}`);
-      if (timeInfo.hasTime) bodyParts.push(timeInfo.exactText);
 
-      for (const leadMin of cfg.leadMinutesBefore) {
-        const fireAt = targetMs - leadMin * 60 * 1000;
-        if (fireAt <= now + 2_000) continue;
+      for (const { anchor, targetMs } of anchors) {
+        const d = new Date(targetMs);
+        const clockText = `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const bodyParts = [item.title];
+        if (highlights.location) bodyParts.push(`地点：${highlights.location}`);
+        bodyParts.push(`${anchor === 'start' ? '开始' : '截止'} ${clockText}`);
 
-        let title: string;
-        if (leadMin === 0) {
-          title = item.kind === 'event' ? '日程现在开始' : '待办截止时间已到';
-        } else if (leadMin >= 1440) {
-          const days = Math.round(leadMin / 1440);
-          title = item.kind === 'event' ? `日程提醒 · ${days} 天后开始` : `截止提醒 · 剩 ${days} 天`;
-        } else if (leadMin >= 60) {
-          const hours = Math.round(leadMin / 60);
-          title = item.kind === 'event' ? `日程提醒 · ${hours} 小时后开始` : `截止提醒 · 剩 ${hours} 小时`;
-        } else {
-          title = item.kind === 'event' ? `日程提醒 · ${leadMin} 分钟后开始` : `截止提醒 · 剩 ${leadMin} 分钟`;
+        for (const leadMin of cfg.leadMinutesBefore) {
+          const fireAt = targetMs - leadMin * 60 * 1000;
+          if (fireAt <= now + 2_000) continue;
+
+          let title: string;
+          if (leadMin === 0) {
+            title = anchor === 'start' ? '日程现在开始' : '截止时间已到';
+          } else if (leadMin >= 1440) {
+            const days = Math.round(leadMin / 1440);
+            title = anchor === 'start' ? `开始提醒 · ${days} 天后开始` : `截止提醒 · 剩 ${days} 天`;
+          } else if (leadMin >= 60) {
+            const hours = Math.round(leadMin / 60);
+            title = anchor === 'start' ? `开始提醒 · ${hours} 小时后开始` : `截止提醒 · 剩 ${hours} 小时`;
+          } else {
+            title = anchor === 'start' ? `开始提醒 · ${leadMin} 分钟后开始` : `截止提醒 · 剩 ${leadMin} 分钟`;
+          }
+
+          candidates.push({
+            id: stableReminderId(item.id, leadMin, anchor),
+            fireAt,
+            title,
+            body: bodyParts.join(' · '),
+            itemId: item.id,
+          });
         }
-
-        candidates.push({
-          id: stableReminderId(item.id, leadMin),
-          fireAt,
-          title,
-          body: bodyParts.join(' · '),
-          itemId: item.id,
-        });
       }
     }
 
@@ -428,10 +453,13 @@ export async function openSystemOverlaySettings(): Promise<void> {
   }
 }
 
-export async function syncNativeThemeMode(mode: AppSettings['theme']): Promise<void> {
+export async function syncNativeThemeMode(
+  mode: AppSettings['theme'],
+  palette?: AppSettings['palette']
+): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
-    await WidgetBridge.setAppThemeMode({ mode });
+    await WidgetBridge.setAppThemeMode({ mode, palette: palette ?? 'classic' });
   } catch {
     // ignore
   }

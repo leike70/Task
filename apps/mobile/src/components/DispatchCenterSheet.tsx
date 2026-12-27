@@ -11,20 +11,16 @@ import {
   Wifi,
   XCircle,
 } from 'lucide-react';
-import type { BridgeHeartbeat, DispatchRecord, QuickAction } from '@shixiang/shared';
-import { QuickActionsBar } from './QuickActionsBar';
+import type { BridgeHeartbeat, DispatchRecord } from '@shixiang/shared';
 import { SheetDialog } from './SheetDialog';
 
 interface DispatchCenterSheetProps {
   open: boolean;
   onClose: () => void;
   dispatches: DispatchRecord[];
-  quickActions: QuickAction[];
   bridgeStatus: BridgeHeartbeat | null;
   directTunnelActive: boolean;
-  onRunQuickAction: (action: QuickAction) => void;
   onCancelDispatch: (dispatchId: string) => void;
-  onOpenSettingsActions: () => void;
   onCopyText: (text: string, label: string) => void;
 }
 
@@ -73,12 +69,9 @@ export function DispatchCenterSheet({
   open,
   onClose,
   dispatches,
-  quickActions,
   bridgeStatus,
   directTunnelActive,
-  onRunQuickAction,
   onCancelDispatch,
-  onOpenSettingsActions,
   onCopyText,
 }: DispatchCenterSheetProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -124,16 +117,6 @@ export function DispatchCenterSheet({
           )}
         </div>
 
-        {/* Quick DSH Actions */}
-        <div className="m3-sub-block">
-          <div className="m3-group-caption">一键快捷指令</div>
-          <QuickActionsBar
-            actions={quickActions}
-            onRunAction={onRunQuickAction}
-            onAddAction={onOpenSettingsActions}
-          />
-        </div>
-
         {/* Dispatch History with Clean Accordion Expansion */}
         <div className="m3-sub-block">
           <div className="m3-group-caption">最近执行（{dispatches.length}）</div>
@@ -144,7 +127,7 @@ export function DispatchCenterSheet({
                 暂无派单记录
               </div>
               <div style={{ fontSize: 13, marginTop: 4 }}>
-                点上方快捷指令，或在事项详情页点「交给 DSH」即可开始。
+                在「电脑 DSH」对话中发指令，或在事项详情页点「交给 DSH」即可开始。
               </div>
             </div>
           ) : (

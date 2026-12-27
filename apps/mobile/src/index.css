@@ -56,6 +56,16 @@
   --md-teal: light-dark(#006a6a, #70d6d6);
   --md-teal-container: light-dark(#cce8e7, #004f4f);
 
+  /* Expressive Clash Accent Roles (default = classic blue subtle harmony) */
+  --md-clash: light-dark(#1a73e8, #7fcfff);
+  --md-on-clash: light-dark(#ffffff, #00233b);
+  --md-clash-container: light-dark(#e4efff, #0e3357);
+  --md-on-clash-container: light-dark(#07306b, #cbe6ff);
+  --clash-aura-a: light-dark(rgba(11, 87, 208, 0.08), rgba(168, 199, 250, 0.09));
+  --clash-aura-b: light-dark(rgba(66, 133, 244, 0.06), rgba(127, 207, 255, 0.07));
+  --clash-fab-bg: var(--md-primary-container);
+  --clash-fab-fg: var(--md-on-primary-container);
+
   /* Elevation */
   --shadow-card: light-dark(
     0 1px 2px rgba(11, 28, 60, 0.05), 0 2px 6px rgba(11, 28, 60, 0.03),
@@ -4218,6 +4228,370 @@ dialog.sheet-dialog::backdrop {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.m3-cal-dual-time-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.m3-cal-time-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--md-surface-low);
+  border: 1px solid var(--outline-subtle);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.m3-cal-time-field .m3-cal-time-input {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   Dual Start / Due Time Pills & Editorial Stack
+   ========================================================================== */
+.m3-key-info-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.m3-dual-time-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--md-clash-container);
+  color: var(--md-on-clash-container);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.m3-dual-time-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.m3-dual-time-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.m3-time-role-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.m3-time-role-tag.start {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.m3-time-role-tag.due {
+  background: var(--md-clash-container);
+  color: var(--md-on-clash-container);
+}
+
+/* ==========================================================================
+   Expressive Color-Clash Creative Palettes (Light & Dark Precision-Tuned)
+   ========================================================================== */
+:root[data-palette='klein_orange'] {
+  --md-surface: light-dark(#f4f6fd, #0d1019);
+  --md-surface-lowest: light-dark(#ffffff, #151927);
+  --md-surface-low: light-dark(#ebeffb, #1d2334);
+  --md-surface-container: light-dark(#e1e7f8, #252c40);
+  --md-surface-high: light-dark(#d5def5, #2e3750);
+  --md-surface-glass: light-dark(rgba(244, 246, 253, 0.9), rgba(13, 16, 25, 0.9));
+
+  --md-primary: light-dark(#194bff, #86adff);
+  --md-on-primary: light-dark(#ffffff, #061852);
+  --md-primary-container: light-dark(#dbe5ff, #173488);
+  --md-on-primary-container: light-dark(#082175, #dbe5ff);
+
+  --md-clash: light-dark(#ff5a1f, #ff8d5c);
+  --md-on-clash: light-dark(#ffffff, #3d1200);
+  --md-clash-container: light-dark(#ffe4d8, #4d200d);
+  --md-on-clash-container: light-dark(#9a2b00, #ffd4c2);
+
+  --clash-aura-a: light-dark(rgba(25, 75, 255, 0.14), rgba(108, 149, 255, 0.16));
+  --clash-aura-b: light-dark(rgba(255, 90, 31, 0.13), rgba(255, 141, 92, 0.14));
+  --clash-fab-bg: light-dark(
+    linear-gradient(135deg, #194bff 0%, #3b63ff 62%, #ff5a1f 140%),
+    linear-gradient(135deg, #7da5ff 0%, #ff8d5c 135%)
+  );
+  --clash-fab-fg: light-dark(#ffffff, #0a1433);
+}
+
+:root[data-palette='mint_magenta'] {
+  --md-surface: light-dark(#f2faf8, #0c1413);
+  --md-surface-lowest: light-dark(#ffffff, #141f1e);
+  --md-surface-low: light-dark(#e6f4f0, #1b2927);
+  --md-surface-container: light-dark(#d9eee8, #233431);
+  --md-surface-high: light-dark(#cae6de, #2c413e);
+  --md-surface-glass: light-dark(rgba(242, 250, 248, 0.9), rgba(12, 20, 19, 0.9));
+
+  --md-primary: light-dark(#008c68, #4ce3b5);
+  --md-on-primary: light-dark(#ffffff, #032a1f);
+  --md-primary-container: light-dark(#cef5e7, #0b4d3a);
+  --md-on-primary-container: light-dark(#033829, #cef5e7);
+
+  --md-clash: light-dark(#d81b60, #ff6ba9);
+  --md-on-clash: light-dark(#ffffff, #45041f);
+  --md-clash-container: light-dark(#fce0ec, #521431);
+  --md-on-clash-container: light-dark(#880e4f, #ffd0e4);
+
+  --clash-aura-a: light-dark(rgba(0, 152, 114, 0.14), rgba(76, 227, 181, 0.15));
+  --clash-aura-b: light-dark(rgba(225, 29, 116, 0.12), rgba(255, 107, 169, 0.14));
+  --clash-fab-bg: light-dark(
+    linear-gradient(135deg, #008c68 0%, #00a87e 60%, #e11d74 140%),
+    linear-gradient(135deg, #4ce3b5 0%, #ff6ba9 140%)
+  );
+  --clash-fab-fg: light-dark(#ffffff, #062119);
+}
+
+:root[data-palette='matcha_amber'] {
+  --md-surface: light-dark(#f7f6f0, #101411);
+  --md-surface-lowest: light-dark(#fffefb, #181e19);
+  --md-surface-low: light-dark(#efede3, #202721);
+  --md-surface-container: light-dark(#e5e2d5, #29312a);
+  --md-surface-high: light-dark(#dad6c5, #343e35);
+  --md-surface-glass: light-dark(rgba(247, 246, 240, 0.9), rgba(16, 20, 17, 0.9));
+
+  --md-primary: light-dark(#1f6b48, #70d6a3);
+  --md-on-primary: light-dark(#ffffff, #072919);
+  --md-primary-container: light-dark(#d6efe1, #134a31);
+  --md-on-primary-container: light-dark(#0b3522, #d6efe1);
+
+  --md-clash: light-dark(#d97706, #fbbf24);
+  --md-on-clash: light-dark(#ffffff, #3d2100);
+  --md-clash-container: light-dark(#fdecc8, #4b320a);
+  --md-on-clash-container: light-dark(#7c3a00, #fde68a);
+
+  --clash-aura-a: light-dark(rgba(31, 107, 72, 0.12), rgba(112, 214, 163, 0.13));
+  --clash-aura-b: light-dark(rgba(217, 119, 6, 0.13), rgba(251, 191, 36, 0.13));
+  --clash-fab-bg: light-dark(
+    linear-gradient(135deg, #1f6b48 0%, #2a7f56 62%, #d97706 140%),
+    linear-gradient(135deg, #70d6a3 0%, #fbbf24 140%)
+  );
+  --clash-fab-fg: light-dark(#ffffff, #092115);
+}
+
+:root[data-palette='violet_lime'] {
+  --md-surface: light-dark(#f6f3fd, #110f1a);
+  --md-surface-lowest: light-dark(#ffffff, #191627);
+  --md-surface-low: light-dark(#ede8fb, #221e34);
+  --md-surface-container: light-dark(#e3dcf8, #2b2642);
+  --md-surface-high: light-dark(#d6cbf4, #363052);
+  --md-surface-glass: light-dark(rgba(246, 243, 253, 0.9), rgba(17, 15, 26, 0.9));
+
+  --md-primary: light-dark(#6d28d9, #c4a5ff);
+  --md-on-primary: light-dark(#ffffff, #250857);
+  --md-primary-container: light-dark(#e9dfff, #461e8c);
+  --md-on-primary-container: light-dark(#2e0d6b, #e9dfff);
+
+  --md-clash: light-dark(#5ea30a, #bef264);
+  --md-on-clash: light-dark(#ffffff, #1d3300);
+  --md-clash-container: light-dark(#eafcc5, #2b3d0d);
+  --md-on-clash-container: light-dark(#2e4f04, #dcf9a3);
+
+  --clash-aura-a: light-dark(rgba(109, 40, 217, 0.14), rgba(196, 165, 255, 0.16));
+  --clash-aura-b: light-dark(rgba(132, 204, 22, 0.15), rgba(190, 242, 100, 0.13));
+  --clash-fab-bg: light-dark(
+    linear-gradient(135deg, #6d28d9 0%, #7c3aed 65%, #84cc16 145%),
+    linear-gradient(135deg, #c4a5ff 0%, #bef264 140%)
+  );
+  --clash-fab-fg: light-dark(#ffffff, #1c0842);
+}
+
+:root[data-palette='crimson_gold'] {
+  --md-surface: light-dark(#fbf5f4, #151012);
+  --md-surface-lowest: light-dark(#ffffff, #1f171a);
+  --md-surface-low: light-dark(#f4e9e8, #281e22);
+  --md-surface-container: light-dark(#ecdcd9, #33262b);
+  --md-surface-high: light-dark(#e3cdca, #403036);
+  --md-surface-glass: light-dark(rgba(251, 245, 244, 0.9), rgba(21, 16, 18, 0.9));
+
+  --md-primary: light-dark(#c41e3a, #ff7e95);
+  --md-on-primary: light-dark(#ffffff, #450612);
+  --md-primary-container: light-dark(#fddde3, #6e1224);
+  --md-on-primary-container: light-dark(#590918, #fddde3);
+
+  --md-clash: light-dark(#b45309, #f5c469);
+  --md-on-clash: light-dark(#ffffff, #3d2100);
+  --md-clash-container: light-dark(#fef0d1, #4a3310);
+  --md-on-clash-container: light-dark(#7c3703, #fde4ad);
+
+  --clash-aura-a: light-dark(rgba(196, 30, 58, 0.13), rgba(255, 126, 149, 0.15));
+  --clash-aura-b: light-dark(rgba(180, 83, 9, 0.12), rgba(245, 196, 105, 0.14));
+  --clash-fab-bg: light-dark(
+    linear-gradient(135deg, #c41e3a 0%, #d92646 62%, #d97706 142%),
+    linear-gradient(135deg, #ff7e95 0%, #f5c469 140%)
+  );
+  --clash-fab-fg: light-dark(#ffffff, #380711);
+}
+
+/* Ambient Editorial Dual-Tone Canvas Aura for Creative Palettes */
+:root[data-palette]:not([data-palette='classic']) .app-shell {
+  background-image:
+    radial-gradient(ellipse 75% 32% at 8% -4%, var(--clash-aura-a), transparent 70%),
+    radial-gradient(ellipse 68% 28% at 96% 4%, var(--clash-aura-b), transparent 68%);
+  background-repeat: no-repeat;
+}
+
+/* Clash-aware Expressive Accents across Cards, FAB, Badges & Nav */
+:root[data-palette]:not([data-palette='classic']) .m3-extended-fab {
+  background: var(--clash-fab-bg);
+  color: var(--clash-fab-fg);
+  border: 1px solid light-dark(rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.14));
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-item-card.is-event {
+  border-left: 3.5px solid var(--md-primary);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-item-card.is-task:not(.is-done):not(.is-overdue) {
+  border-left: 3.5px solid var(--md-clash);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-time-pill.tone-today {
+  background: var(--md-clash-container);
+  color: var(--md-on-clash-container);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-checkbox-hit:not(.checked):not(.overdue) .m3-checkbox-circle {
+  border-color: var(--md-clash);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-checkbox-hit.checked .m3-checkbox-circle {
+  background: var(--md-clash);
+  border-color: var(--md-clash);
+  color: var(--md-on-clash);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-cal-dot.task {
+  background: var(--md-clash);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-cal-cell.is-today:not(.is-selected) .m3-cal-day-num {
+  color: var(--md-clash);
+  background: var(--md-clash-container);
+}
+
+:root[data-palette]:not([data-palette='classic']) .m3-nav-badge {
+  background: var(--md-clash);
+  color: var(--md-on-clash);
+}
+
+/* Settings Appearance: 2-Column Editorial Color-Clash Palette Grid */
+.m3-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.m3-palette-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--md-surface-lowest);
+  border: 1.5px solid var(--outline-subtle);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.14s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.m3-palette-card:active {
+  transform: scale(0.97);
+}
+
+.m3-palette-card.is-selected {
+  border-color: var(--md-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--md-primary) 22%, transparent);
+}
+
+.m3-palette-preview {
+  position: relative;
+  height: 58px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 10px 12px;
+}
+
+.m3-palette-orb {
+  width: 28px;
+  height: 28px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.m3-palette-orb-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+}
+
+.m3-palette-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  color: #111827;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.m3-palette-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 11px 11px;
+}
+
+.m3-palette-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
+
+.m3-palette-tag {
+  font-size: 11px;
+  color: var(--text-secondary);
 }
 
 .m3-cal-time-input {

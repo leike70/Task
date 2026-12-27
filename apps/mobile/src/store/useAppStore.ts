@@ -9,18 +9,17 @@ import {
   type BridgeHeartbeat,
   type ChatFileAttachment,
   type ChatMessage,
+  type ColorPaletteId,
   type DispatchPermission,
   type DispatchRecord,
   type Intake,
   type IntakeAttachment,
   type Item,
   type PendingReview,
-  type QuickAction,
 } from '@shixiang/shared';
 import { sendBuiltInDsChat } from '../lib/ai-chat';
 import { analyzeIntakeWithApi } from '../lib/ai-intake';
 import {
-  DEFAULT_QUICK_ACTIONS,
   DEFAULT_SETTINGS,
   loadPersistedState,
   savePersistedState,
@@ -46,17 +45,22 @@ export interface ToastState {
   undo?: () => void;
 }
 
-function applyColorSchemeMeta(theme: AppSettings['theme']): void {
+function applyColorSchemeMeta(
+  theme: AppSettings['theme'],
+  palette: ColorPaletteId = 'classic'
+): void {
   const meta = document.querySelector('meta[name="color-scheme"]');
   const content = theme === 'system' ? 'light dark' : theme;
   if (meta) meta.setAttribute('content', content);
-  void syncNativeThemeMode(theme);
+  document.documentElement.dataset.palette = palette || 'classic';
+  void syncNativeThemeMode(theme, palette);
   try {
     if (theme === 'system') {
       localStorage.removeItem('color-scheme');
     } else {
       localStorage.setItem('color-scheme', theme);
     }
+    localStorage.setItem('app-palette', palette || 'classic');
   } catch {
     // ignore storage errors
   }
@@ -68,7 +72,6 @@ export function useAppStore() {
   const [intakes, setIntakes] = useState<Intake[]>([]);
   const [pendingReviews, setPendingReviews] = useState<PendingReview[]>([]);
   const [dispatches, setDispatches] = useState<DispatchRecord[]>([]);
-  const [quickActions, setQuickActions] = useState<QuickAction[]>(DEFAULT_QUICK_ACTIONS);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [dsChatMessages, setDsChatMessages] = useState<ChatMessage[]>([]);
   const [dshChatMessages, setDshChatMessages] = useState<ChatMessage[]>([]);
@@ -111,12 +114,11 @@ export function useAppStore() {
       setIntakes(state.intakes);
       setPendingReviews(state.pendingReviews);
       setDispatches(state.dispatches);
-      setQuickActions(state.quickActions);
       setSettings(state.settings);
       setDsChatMessages(state.dsChatMessages);
       setDshChatMessages(state.dshChatMessages);
       setDshChatSessionId(state.dshChatSessionId);
-      applyColorSchemeMeta(state.settings.theme);
+      applyColorSchemeMeta(state.settings.theme, state.settings.palette ?? 'classic');
       setHydrated(true);
 
       const shared = await consumePendingAndroidShare();
@@ -172,7 +174,7 @@ export function useAppStore() {
       intakes,
       pendingReviews,
       dispatches,
-      quickActions,
+      quickActions: [],
       settings,
       dsChatMessages,
       dshChatMessages,
@@ -185,17 +187,26 @@ export function useAppStore() {
     intakes,
     pendingReviews,
     dispatches,
-    quickActions,
     settings,
     dsChatMessages,
     dshChatMessages,
     dshChatSessionId,
   ]);
 
-  // Apply theme changes
+  // Apply theme & palette changes
   const setTheme = useCallback((theme: AppSettings['theme']) => {
-    applyColorSchemeMeta(theme);
-    setSettings((prev) => ({ ...prev, theme }));
+    setSettings((prev) => {
+      applyColorSchemeMeta(theme, prev.palette ?? 'classic');
+      return { ...prev, theme };
+    });
+  }, []);
+
+  const setPalette = useCallback((palette: ColorPaletteId) => {
+    setSettings((prev) => {
+      applyColorSchemeMeta(prev.theme, palette);
+      return { ...prev, palette };
+    });
+    void triggerHaptic('light');
   }, []);
 
   // Two-state header quick toggle following modern-web-guidance:
@@ -1356,12 +1367,11 @@ export function useAppStore() {
         items,
         intakes,
         pendingReviews,
-        quickActions,
       },
       null,
       2
     );
-  }, [items, intakes, pendingReviews, quickActions]);
+  }, [items, intakes, pendingReviews]);
 
   const importBackupJson = useCallback(
     (rawJson: string): { addedItems: number } => {
@@ -1369,7 +1379,6 @@ export function useAppStore() {
         items?: Item[];
         intakes?: Intake[];
         pendingReviews?: PendingReview[];
-        quickActions?: QuickAction[];
       };
       if (!Array.isArray(parsed.items)) {
         throw new Error('备份 JSON 格式无效：缺少 items 数组');
@@ -1403,11 +1412,10 @@ export function useAppStore() {
     intakes,
     pendingReviews,
     dispatches,
-    quickActions,
-    setQuickActions,
     settings,
     setSettings,
     setTheme,
+    setPalette,
     toggleQuickTheme,
     bridgeStatus,
     directTunnelActive,

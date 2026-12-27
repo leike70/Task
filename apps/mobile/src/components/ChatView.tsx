@@ -620,8 +620,8 @@ export function ChatView({
                 type="button"
                 className="m3-dsh-center-btn"
                 onClick={onOpenDispatchCenter}
-                aria-label="打开 DSH 快捷指令与执行记录"
-                title="快捷指令与执行记录"
+                aria-label="打开 DSH 执行记录"
+                title="执行记录"
               >
                 <History size={14} />
                 <span>记录</span>
