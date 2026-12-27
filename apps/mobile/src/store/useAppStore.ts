@@ -360,6 +360,7 @@ export function useAppStore() {
                       sourceType: 'dispatch',
                       sourceId: finished.id,
                       dshSessionId: finished.sessionId ?? res.sessionId,
+                      splitDualTimeItems: settings.preferences?.splitDualTimeItems ?? true,
                     });
                     if (reconciled.itemsToCreate.length > 0) {
                       setItems((curr) => [...reconciled.itemsToCreate, ...curr]);
@@ -476,6 +477,7 @@ export function useAppStore() {
           sourceType: 'intake',
           sourceId: intakeId,
           nowIso,
+          splitDualTimeItems: settings.preferences?.splitDualTimeItems ?? true,
         });
 
         const createdIds = itemsToCreate.map((i) => i.id);
@@ -535,6 +537,7 @@ export function useAppStore() {
       settings.api,
       settings.mailbox,
       settings.preferences?.defaultDshPermission,
+      settings.preferences?.splitDualTimeItems,
       settings.userProfile,
       showToast,
     ]
@@ -650,8 +653,13 @@ export function useAppStore() {
         title: input.title.trim(),
         location: input.location?.trim() || undefined,
         notes: input.notes?.trim() || undefined,
-        dueAt: input.kind === 'task' ? input.dueAt ?? null : null,
-        startAt: input.kind === 'event' ? input.startAt ?? input.dueAt ?? null : null,
+        dueAt: input.dueAt ?? null,
+        startAt:
+          input.startAt !== undefined
+            ? input.startAt
+            : input.kind === 'event'
+              ? input.dueAt ?? null
+              : null,
         tags: input.tags?.length ? input.tags : [],
         status: 'active',
         source: 'manual',
@@ -661,6 +669,133 @@ export function useAppStore() {
       };
       setItems((prev) => [item, ...prev]);
       showToast('已添加新事项');
+    },
+    [showToast]
+  );
+
+  const createDualEventAndTask = useCallback(
+    (input: {
+      title: string;
+      location?: string;
+      notes?: string;
+      startAt: string;
+      dueAt: string;
+      tags?: string[];
+    }) => {
+      const cleanTitle = input.title.trim().replace(/(?:（开始）|（截止）|\(开始\)|\(截止\))$/, '').trim();
+      if (!cleanTitle) return;
+      const nowIso = new Date().toISOString();
+      const startId = createId('item');
+      const dueId = createId('item');
+      const baseFields = {
+        location: input.location?.trim() || undefined,
+        notes: input.notes?.trim() || undefined,
+        tags: input.tags?.length ? input.tags : [],
+        status: 'active' as const,
+        source: 'manual' as const,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        completedAt: null,
+      };
+      const startEvent: Item = {
+        ...baseFields,
+        id: startId,
+        kind: 'event',
+        title: `${cleanTitle}（开始）`,
+        startAt: input.startAt,
+        dueAt: null,
+        linkedItemId: dueId,
+      };
+      const dueTask: Item = {
+        ...baseFields,
+        id: dueId,
+        kind: 'task',
+        title: `${cleanTitle}（截止）`,
+        startAt: null,
+        dueAt: input.dueAt,
+        linkedItemId: startId,
+      };
+      setItems((prev) => [startEvent, dueTask, ...prev]);
+      void triggerHaptic('medium');
+      showToast('已创建双节点：开始日程 + 截止待办', () => {
+        setItems((prev) => prev.filter((x) => x.id !== startId && x.id !== dueId));
+      });
+    },
+    [showToast]
+  );
+
+  const splitItemIntoEventAndTask = useCallback(
+    (
+      id: string,
+      override?: {
+        title?: string;
+        location?: string;
+        notes?: string;
+        startAt?: string | null;
+        dueAt?: string | null;
+        tags?: string[];
+      }
+    ) => {
+      const origin = itemsRef.current.find((i) => i.id === id);
+      if (!origin) return;
+      const startAt = override?.startAt !== undefined ? override.startAt : origin.startAt;
+      const dueAt = override?.dueAt !== undefined ? override.dueAt : origin.dueAt;
+      if (!startAt || !dueAt) {
+        showToast('需要同时设置开始时间与截止时间才能拆分');
+        return;
+      }
+      const rawTitle = (override?.title ?? origin.title).trim();
+      const baseTitle = rawTitle.replace(/(?:（开始）|（截止）|\(开始\)|\(截止\))$/, '').trim() || rawTitle;
+      const nowIso = new Date().toISOString();
+      const dueId = createId('item');
+      const nextLocation = override?.location !== undefined ? override.location : origin.location;
+      const nextNotes = override?.notes !== undefined ? override.notes : origin.notes;
+      const nextTags = override?.tags !== undefined ? override.tags : origin.tags;
+
+      const dueTask: Item = {
+        id: dueId,
+        kind: 'task',
+        title: `${baseTitle}（截止）`,
+        location: nextLocation,
+        notes: nextNotes,
+        startAt: null,
+        dueAt,
+        endAt: null,
+        tags: nextTags,
+        status: 'active',
+        source: origin.source,
+        sourceIntakeId: origin.sourceIntakeId,
+        sourceDispatchId: origin.sourceDispatchId,
+        linkedItemId: origin.id,
+        dshSessionId: origin.dshSessionId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        completedAt: null,
+      };
+
+      setItems((prev) => {
+        const updated = prev.map((it) =>
+          it.id === origin.id
+            ? {
+                ...it,
+                kind: 'event' as const,
+                title: `${baseTitle}（开始）`,
+                location: nextLocation,
+                notes: nextNotes,
+                startAt,
+                dueAt: null,
+                endAt: null,
+                tags: nextTags,
+                linkedItemId: dueId,
+                updatedAt: nowIso,
+                isNew: false,
+              }
+            : it
+        );
+        return [dueTask, ...updated];
+      });
+      void triggerHaptic('medium');
+      showToast('已拆分为「开始日程 + 截止待办」');
     },
     [showToast]
   );
@@ -871,34 +1006,78 @@ export function useAppStore() {
         const kind = p.kind === 'event' ? 'event' : 'task';
         if (!title) return;
         const createdNow = new Date().toISOString();
-        const newItem: Item = {
-          id: createId('item'),
-          kind,
-          title,
-          location: typeof p.location === 'string' && p.location.trim() ? p.location.trim() : undefined,
-          notes: typeof p.notes === 'string' && p.notes.trim() ? p.notes.trim() : undefined,
-          dueAt: kind === 'task' && typeof p.dueAt === 'string' ? p.dueAt : null,
-          startAt:
-            kind === 'event'
-              ? typeof p.startAt === 'string'
-                ? p.startAt
-                : typeof p.dueAt === 'string'
-                  ? p.dueAt
-                  : null
-              : null,
-          endAt: null,
-          tags: Array.isArray(p.tags) ? p.tags.map(String) : [],
-          status: 'active',
-          source: 'intake_api',
-          createdAt: createdNow,
-          updatedAt: createdNow,
-          completedAt: null,
-          isNew: true,
-        };
-        setItems((prev) => [newItem, ...prev]);
-        markStatus('approved');
-        void triggerHaptic('medium');
-        showToast(`已确认并新建「${newItem.title}」`);
+        const startAt = typeof p.startAt === 'string' && p.startAt.trim() ? p.startAt.trim() : null;
+        const dueAt = typeof p.dueAt === 'string' && p.dueAt.trim() ? p.dueAt.trim() : null;
+        const startMs = startAt ? Date.parse(startAt) : Number.NaN;
+        const dueMs = dueAt ? Date.parse(dueAt) : Number.NaN;
+        const shouldSplit =
+          (settings.preferences?.splitDualTimeItems ?? true) &&
+          !Number.isNaN(startMs) &&
+          !Number.isNaN(dueMs) &&
+          Math.abs(dueMs - startMs) >= 60_000 &&
+          !/(?:（开始）|（截止）|\(开始\)|\(截止\))$/.test(title);
+
+        if (shouldSplit) {
+          const startId = createId('item');
+          const dueId = createId('item');
+          const baseFields = {
+            location: typeof p.location === 'string' && p.location.trim() ? p.location.trim() : undefined,
+            notes: typeof p.notes === 'string' && p.notes.trim() ? p.notes.trim() : undefined,
+            tags: Array.isArray(p.tags) ? p.tags.map(String) : [],
+            status: 'active' as const,
+            source: 'intake_api' as const,
+            createdAt: createdNow,
+            updatedAt: createdNow,
+            completedAt: null,
+            isNew: true,
+          };
+          const startEvent: Item = {
+            ...baseFields,
+            id: startId,
+            kind: 'event',
+            title: `${title}（开始）`,
+            startAt,
+            dueAt: null,
+            endAt: null,
+            linkedItemId: dueId,
+          };
+          const dueTask: Item = {
+            ...baseFields,
+            id: dueId,
+            kind: 'task',
+            title: `${title}（截止）`,
+            startAt: null,
+            dueAt,
+            endAt: null,
+            linkedItemId: startId,
+          };
+          setItems((prev) => [startEvent, dueTask, ...prev]);
+          markStatus('approved');
+          void triggerHaptic('medium');
+          showToast(`已确认并拆为双节点：「${title}」开始日程 + 截止待办`);
+        } else {
+          const newItem: Item = {
+            id: createId('item'),
+            kind,
+            title,
+            location: typeof p.location === 'string' && p.location.trim() ? p.location.trim() : undefined,
+            notes: typeof p.notes === 'string' && p.notes.trim() ? p.notes.trim() : undefined,
+            dueAt,
+            startAt: startAt ?? (kind === 'event' ? dueAt : null),
+            endAt: null,
+            tags: Array.isArray(p.tags) ? p.tags.map(String) : [],
+            status: 'active',
+            source: 'intake_api',
+            createdAt: createdNow,
+            updatedAt: createdNow,
+            completedAt: null,
+            isNew: true,
+          };
+          setItems((prev) => [newItem, ...prev]);
+          markStatus('approved');
+          void triggerHaptic('medium');
+          showToast(`已确认并新建「${newItem.title}」`);
+        }
       } else if (act.type === 'update_item') {
         const itemId = String(p.itemId ?? '');
         const patch = (p.patch ?? {}) as Partial<Item>;
@@ -977,6 +1156,7 @@ export function useAppStore() {
       bridgeStatus?.online,
       settings.mailbox,
       settings.preferences?.defaultDshPermission,
+      settings.preferences?.splitDualTimeItems,
       showToast,
     ]
   );
@@ -1434,6 +1614,8 @@ export function useAppStore() {
     updateItem,
     deleteItem,
     createManualItem,
+    createDualEventAndTask,
+    splitItemIntoEventAndTask,
     approveReview,
     dismissReview,
     dsChatMessages,

@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpRight,
   Calendar,
   Check,
   CheckCircle2,
   Clock,
   Copy,
   FileText,
+  GitBranch,
   Image as ImageIcon,
   Laptop,
+  Link2,
   MapPin,
   Pencil,
   RotateCcw,
@@ -28,9 +31,22 @@ import { SheetDialog } from './SheetDialog';
 
 interface ItemDetailSheetProps {
   item: Item | null;
+  linkedItem?: Item | null;
   sourceIntake?: Intake;
   relatedDispatches: DispatchRecord[];
   onClose: () => void;
+  onOpenLinkedItem?: (id: string) => void;
+  onSplitDual?: (
+    id: string,
+    override?: {
+      title?: string;
+      location?: string;
+      notes?: string;
+      startAt?: string | null;
+      dueAt?: string | null;
+      tags?: string[];
+    }
+  ) => void;
   onToggleDone: (id: string) => void;
   onUpdate: (id: string, patch: Partial<Item>) => void;
   onDelete: (id: string) => void;
@@ -48,9 +64,12 @@ function buildQuickDateIso(offsetDays: number, hour: number, minute: number): st
 
 export function ItemDetailSheet({
   item,
+  linkedItem,
   sourceIntake,
   relatedDispatches,
   onClose,
+  onOpenLinkedItem,
+  onSplitDual,
   onToggleDone,
   onUpdate,
   onDelete,
@@ -256,8 +275,39 @@ export function ItemDetailSheet({
                     </button>
                   </div>
                 )}
+                {!isDone && timeInfo.hasDualTimes && !item.linkedItemId && onSplitDual && (
+                  <button
+                    type="button"
+                    className="m3-split-dual-btn"
+                    onClick={() => onSplitDual(item.id)}
+                  >
+                    <GitBranch size={13} />
+                    <span>拆为双节点：开始日程 + 截止待办</span>
+                  </button>
+                )}
               </div>
             </div>
+
+            {linkedItem && onOpenLinkedItem && (
+              <button
+                type="button"
+                className="m3-detail-row m3-detail-link-row"
+                onClick={() => onOpenLinkedItem(linkedItem.id)}
+              >
+                <span className="m3-detail-row-icon tone-teal">
+                  <Link2 size={16} />
+                </span>
+                <div className="m3-detail-row-body">
+                  <div className="m3-detail-row-label">
+                    {linkedItem.kind === 'event' ? '关联开始日程' : '关联截止待办'}
+                  </div>
+                  <div className="m3-detail-row-main">{linkedItem.title}</div>
+                </div>
+                <span className="m3-row-copy-btn" aria-hidden="true">
+                  <ArrowUpRight size={15} />
+                </span>
+              </button>
+            )}
 
             {highlights.location && (
               <div className="m3-detail-row">
@@ -575,6 +625,32 @@ export function ItemDetailSheet({
                 </div>
               )}
             </div>
+
+            {startDateValue && dueDateValue && !item.linkedItemId && onSplitDual && (
+              <button
+                type="button"
+                className="m3-split-dual-btn"
+                onClick={() => {
+                  if (!title.trim()) return;
+                  const tags = tagsText
+                    .split(/[,，\s]+/)
+                    .map((s) => s.replace(/^#/, '').trim())
+                    .filter(Boolean);
+                  onSplitDual(item.id, {
+                    title: title.trim(),
+                    location: location.trim() || undefined,
+                    notes: notes.trim() || undefined,
+                    startAt: fromDatetimeLocalValue(startDateValue),
+                    dueAt: fromDatetimeLocalValue(dueDateValue),
+                    tags,
+                  });
+                  setEditing(false);
+                }}
+              >
+                <GitBranch size={14} />
+                <span>保存并拆为：开始日程 + 截止待办</span>
+              </button>
+            )}
 
             <div className="m3-field-block">
               <label className="m3-field-label" htmlFor="detail-tags">

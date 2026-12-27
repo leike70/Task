@@ -192,6 +192,14 @@ export function App() {
     [detailItem, store.intakes]
   );
 
+  const detailLinkedItem = useMemo(
+    () =>
+      detailItem?.linkedItemId
+        ? store.items.find((i) => i.id === detailItem.linkedItemId) ?? null
+        : null,
+    [detailItem, store.items]
+  );
+
   const detailDispatches = useMemo(
     () =>
       detailItem
@@ -248,6 +256,7 @@ export function App() {
           onToggleDone={store.toggleItemDone}
           onOpenDetail={(it) => setDetailItemId(it.id)}
           onQuickCreateOnDate={(input) => store.createManualItem(input)}
+          onQuickCreateDual={(input) => store.createDualEventAndTask(input)}
           onOpenSettings={() => openSettingsAt('root')}
         />
       ) : (
@@ -391,9 +400,12 @@ export function App() {
 
       <ItemDetailSheet
         item={detailItem}
+        linkedItem={detailLinkedItem}
         sourceIntake={detailSourceIntake}
         relatedDispatches={detailDispatches}
         onClose={() => setDetailItemId(null)}
+        onOpenLinkedItem={(id) => setDetailItemId(id)}
+        onSplitDual={store.splitItemIntoEventAndTask}
         onToggleDone={store.toggleItemDone}
         onUpdate={store.updateItem}
         onDelete={store.deleteItem}

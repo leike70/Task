@@ -136,6 +136,8 @@ export function reconcileCandidates(params: {
   sourceId: string;
   dshSessionId?: string;
   nowIso?: string;
+  /** When true, candidates with both explicit startAt and dueAt split into a linked Start Event + Due Task */
+  splitDualTimeItems?: boolean;
 }): ReconcileOutput {
   const nowIso = params.nowIso ?? new Date().toISOString();
   const itemsToCreate: Item[] = [];
@@ -191,28 +193,78 @@ export function reconcileCandidates(params: {
         createdAt: nowIso,
       });
     } else {
-      const item: Item = {
-        id: createId('item'),
-        kind: cand.kind === 'event' ? 'event' : 'task',
-        title: cleanTitle,
-        location: cand.location?.trim() || undefined,
-        notes: cand.notes?.trim() || undefined,
-        dueAt: cand.dueAt ?? null,
-        startAt: cand.startAt ?? null,
-        endAt: cand.endAt ?? null,
-        tags: cleanTags,
-        status: 'active',
-        source: params.source,
-        sourceIntakeId: params.sourceType === 'intake' ? params.sourceId : undefined,
-        sourceDispatchId: params.sourceType === 'dispatch' ? params.sourceId : undefined,
-        dshSessionId: params.dshSessionId,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        completedAt: null,
-        isNew: true,
-      };
-      itemsToCreate.push(item);
-      activeExisting.push(item);
+      const startMs = cand.startAt ? Date.parse(cand.startAt) : Number.NaN;
+      const dueMs = cand.dueAt ? Date.parse(cand.dueAt) : Number.NaN;
+      const shouldSplit =
+        Boolean(params.splitDualTimeItems) &&
+        !Number.isNaN(startMs) &&
+        !Number.isNaN(dueMs) &&
+        Math.abs(dueMs - startMs) >= 60_000 &&
+        !/(?:（开始）|（截止）|\(开始\)|\(截止\))$/.test(cleanTitle);
+
+      if (shouldSplit) {
+        const startId = createId('item');
+        const dueId = createId('item');
+        const baseFields = {
+          location: cand.location?.trim() || undefined,
+          notes: cand.notes?.trim() || undefined,
+          tags: cleanTags,
+          status: 'active' as const,
+          source: params.source,
+          sourceIntakeId: params.sourceType === 'intake' ? params.sourceId : undefined,
+          sourceDispatchId: params.sourceType === 'dispatch' ? params.sourceId : undefined,
+          dshSessionId: params.dshSessionId,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          completedAt: null,
+          isNew: true,
+        };
+        const startEvent: Item = {
+          ...baseFields,
+          id: startId,
+          kind: 'event',
+          title: `${cleanTitle}（开始）`,
+          startAt: cand.startAt ?? null,
+          dueAt: null,
+          endAt: null,
+          linkedItemId: dueId,
+        };
+        const dueTask: Item = {
+          ...baseFields,
+          id: dueId,
+          kind: 'task',
+          title: `${cleanTitle}（截止）`,
+          startAt: null,
+          dueAt: cand.dueAt ?? null,
+          endAt: null,
+          linkedItemId: startId,
+        };
+        itemsToCreate.push(startEvent, dueTask);
+        activeExisting.push(startEvent, dueTask);
+      } else {
+        const item: Item = {
+          id: createId('item'),
+          kind: cand.kind === 'event' ? 'event' : 'task',
+          title: cleanTitle,
+          location: cand.location?.trim() || undefined,
+          notes: cand.notes?.trim() || undefined,
+          dueAt: cand.dueAt ?? null,
+          startAt: cand.startAt ?? null,
+          endAt: cand.endAt ?? null,
+          tags: cleanTags,
+          status: 'active',
+          source: params.source,
+          sourceIntakeId: params.sourceType === 'intake' ? params.sourceId : undefined,
+          sourceDispatchId: params.sourceType === 'dispatch' ? params.sourceId : undefined,
+          dshSessionId: params.dshSessionId,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+          completedAt: null,
+          isNew: true,
+        };
+        itemsToCreate.push(item);
+        activeExisting.push(item);
+      }
     }
   }
 

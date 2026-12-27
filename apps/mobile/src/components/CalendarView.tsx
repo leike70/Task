@@ -4,6 +4,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  GitBranch,
   Plus,
   Settings,
 } from 'lucide-react';
@@ -26,6 +27,11 @@ interface CalendarViewProps {
     title: string;
     dueAt?: string | null;
     startAt?: string | null;
+  }) => void;
+  onQuickCreateDual: (input: {
+    title: string;
+    startAt: string;
+    dueAt: string;
   }) => void;
   onOpenSettings: () => void;
 }
@@ -59,6 +65,7 @@ export function CalendarView({
   onToggleDone,
   onOpenDetail,
   onQuickCreateOnDate,
+  onQuickCreateDual,
   onOpenSettings,
 }: CalendarViewProps) {
   const today = useMemo(() => new Date(), []);
@@ -69,8 +76,9 @@ export function CalendarView({
   const [selectedKey, setSelectedKey] = useState(todayKey);
   const [addingOpen, setAddingOpen] = useState(false);
   const [quickTitle, setQuickTitle] = useState('');
-  const [quickKind, setQuickKind] = useState<'task' | 'event'>('task');
+  const [quickKind, setQuickKind] = useState<'task' | 'event' | 'dual'>('task');
   const [quickStartTime, setQuickStartTime] = useState('');
+  const [quickDueDate, setQuickDueDate] = useState('');
   const [quickDueTime, setQuickDueTime] = useState('23:59');
 
   const touchStartXRef = useRef<number | null>(null);
@@ -216,23 +224,44 @@ export function CalendarView({
     e.preventDefault();
     const title = quickTitle.trim();
     if (!title) return;
-    const makeIso = (timeStr: string): string | null => {
+    const makeIsoOnDate = (dateObj: Date, timeStr: string): string | null => {
       if (!timeStr.trim()) return null;
       const [hh, mm] = timeStr.split(':').map(Number);
       if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
       return new Date(
-        selectedDate.getFullYear(),
-        selectedDate.getMonth(),
-        selectedDate.getDate(),
+        dateObj.getFullYear(),
+        dateObj.getMonth(),
+        dateObj.getDate(),
         hh!,
         mm!,
         0,
         0
       ).toISOString();
     };
-    let startAt = makeIso(quickStartTime);
-    let dueAt = makeIso(quickDueTime);
-    if (!startAt && !dueAt) {
+    const startAt = makeIsoOnDate(selectedDate, quickStartTime);
+    const dueBaseDate = quickDueDate ? parseDateKey(quickDueDate) : selectedDate;
+    const dueAt = makeIsoOnDate(dueBaseDate, quickDueTime);
+
+    if (quickKind === 'dual') {
+      const resolvedStart =
+        startAt ??
+        makeIsoOnDate(selectedDate, '09:00')!;
+      const resolvedDue =
+        dueAt ??
+        makeIsoOnDate(dueBaseDate, '23:59')!;
+      onQuickCreateDual({
+        title,
+        startAt: resolvedStart,
+        dueAt: resolvedDue,
+      });
+      setQuickTitle('');
+      setAddingOpen(false);
+      return;
+    }
+
+    let finalStart = startAt;
+    let finalDue = dueAt;
+    if (!finalStart && !finalDue) {
       const fallback = new Date(
         selectedDate.getFullYear(),
         selectedDate.getMonth(),
@@ -242,14 +271,14 @@ export function CalendarView({
         0,
         0
       ).toISOString();
-      if (quickKind === 'event') startAt = fallback;
-      else dueAt = fallback;
+      if (quickKind === 'event') finalStart = fallback;
+      else finalDue = fallback;
     }
     onQuickCreateOnDate({
       kind: quickKind,
       title,
-      startAt,
-      dueAt,
+      startAt: finalStart,
+      dueAt: finalDue,
     });
     setQuickTitle('');
     setAddingOpen(false);
@@ -422,10 +451,28 @@ export function CalendarView({
                 <Calendar size={12} />
                 日程
               </button>
+              <button
+                type="button"
+                className={`m3-tonal-chip ${quickKind === 'dual' ? 'active' : ''}`}
+                onClick={() => {
+                  setQuickKind('dual');
+                  setQuickStartTime('09:00');
+                  setQuickDueDate(selectedKey);
+                  setQuickDueTime('23:59');
+                }}
+              >
+                <GitBranch size={12} />
+                开始日程 + 截止待办
+              </button>
             </div>
+            {quickKind === 'dual' && (
+              <div className="m3-cal-dual-hint">
+                同时生成：所选日开始日程 + 截止日待办（支持跨天）
+              </div>
+            )}
             <div className="m3-cal-dual-time-row">
               <label className="m3-cal-time-field">
-                <span>开始</span>
+                <span>{quickKind === 'dual' ? '开始时间（日程）' : '开始'}</span>
                 <input
                   type="time"
                   className="m3-cal-time-input"
@@ -435,7 +482,7 @@ export function CalendarView({
                 />
               </label>
               <label className="m3-cal-time-field">
-                <span>截止</span>
+                <span>{quickKind === 'dual' ? '截止时间（待办）' : '截止'}</span>
                 <input
                   type="time"
                   className="m3-cal-time-input"
@@ -445,13 +492,29 @@ export function CalendarView({
                 />
               </label>
             </div>
+            {quickKind === 'dual' && (
+              <label className="m3-cal-time-field">
+                <span>截止日期（默认当天，可选跨天）</span>
+                <input
+                  type="date"
+                  className="m3-cal-time-input"
+                  value={quickDueDate || selectedKey}
+                  onChange={(e) => setQuickDueDate(e.target.value)}
+                  aria-label="截止日期"
+                />
+              </label>
+            )}
             <div className="m3-quick-todo-bar" style={{ boxShadow: 'none' }}>
               <input
                 type="text"
                 className="m3-quick-todo-input"
-                placeholder={`在 ${selectedDate.getMonth() + 1}月${selectedDate.getDate()}日 添加${
-                  quickKind === 'event' ? '日程' : '待办'
-                }…`}
+                placeholder={
+                  quickKind === 'dual'
+                    ? '输入事项名称，一键生成开始日程 + 截止待办…'
+                    : `在 ${selectedDate.getMonth() + 1}月${selectedDate.getDate()}日 添加${
+                        quickKind === 'event' ? '日程' : '待办'
+                      }…`
+                }
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
                 autoFocus

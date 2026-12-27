@@ -23,6 +23,8 @@ export interface Item {
   sourceDispatchId?: string;
   /** Stable external key for idempotent third-party sync (e.g. dzhz exam/homework) */
   externalId?: string;
+  /** Optional paired item ID when a start+due window is split into a Start Event and a Due Task */
+  linkedItemId?: string;
   dshSessionId?: string;
   createdAt: string;
   updatedAt: string;
@@ -331,6 +333,8 @@ export interface AppSettings {
   preferences?: {
     chatIncludeTaskContext: boolean;
     defaultDshPermission: DispatchPermission;
+    /** Auto-split items with both explicit startAt and dueAt into Start Event + Due Task */
+    splitDualTimeItems?: boolean;
     /** Internal one-time migration marker for upgrading legacy default restricted permission to full */
     privilegesUpgradedV2?: boolean;
   };

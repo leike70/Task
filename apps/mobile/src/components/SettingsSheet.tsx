@@ -936,8 +936,47 @@ export function SettingsSheet({
           </div>
 
           <div className="m3-sub-block">
-            <div className="m3-group-caption">AI 对话行为</div>
+            <div className="m3-group-caption">AI 与双节点规则</div>
             <div className="m3-list-group">
+              <div className="m3-setting-row">
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">双时间自动拆为「开始日程 + 截止待办」</span>
+                  <span className="m3-setting-sub">
+                    投递同时含明确开始与截止时间的事项时，自动生成关联的开始日程与截止待办
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={draft.preferences?.splitDualTimeItems ?? true}
+                  className={`m3-switch ${
+                    (draft.preferences?.splitDualTimeItems ?? true) ? 'on' : ''
+                  }`}
+                  onClick={() => {
+                    const curr = draft.preferences?.splitDualTimeItems ?? true;
+                    const next: AppSettings = {
+                      ...draft,
+                      preferences: {
+                        ...draft.preferences,
+                        chatIncludeTaskContext:
+                          draft.preferences?.chatIncludeTaskContext ?? true,
+                        defaultDshPermission:
+                          draft.preferences?.defaultDshPermission ?? 'full',
+                        splitDualTimeItems: !curr,
+                      },
+                    };
+                    setDraft(next);
+                    onSaveSettings(next);
+                  }}
+                >
+                  <span className="m3-switch-thumb">
+                    {(draft.preferences?.splitDualTimeItems ?? true) && (
+                      <Check size={12} strokeWidth={3} />
+                    )}
+                  </span>
+                </button>
+              </div>
+
               <div className="m3-setting-row">
                 <div className="m3-setting-copy">
                   <span className="m3-setting-title">内置 DS 自动关联当前事项</span>

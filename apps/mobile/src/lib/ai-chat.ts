@@ -562,6 +562,7 @@ export async function sendBuiltInDsChat(params: {
     '工具权限与安全准则（必须严格遵守）：',
     '1. 只读能力（open_webpage / web_search / query_school_info）可直接调用：用户发网址、查资料，或问学校课表/考试/思源作业/成绩/空教室/校园通知时，主动调用对应只读工具，给出准确结论。',
     '2. 任何写入或外部执行操作（create_item / update_item / delete_item / dispatch_to_pc_dsh）均由系统自动弹出「待确认操作卡片」保护，不会擅自执行：',
+    '   - 新建事项分类准则：有明确窗口期的事项（如选课、报名、志愿填报等有开放与截止时间）请同时传 startAt 与 dueAt（系统将一键拆为开始日程 + 截止待办）；考试/会议/讲座等单次事件只建 1 个 event 日程（传 startAt，不传 dueAt）；普通作业等无窗口期任务只建 1 个 task 待办（传 dueAt，不传 startAt）。',
     '   - 当用户明确提出要新建/修改/删除事项，或明确要求交给电脑版 DSH 执行某事时，**必须立即调用对应的工具**，不要只在文字里口头询问而不调用工具（只有调用了工具，App 界面才会出现「确认执行 / 取消」卡片！）。',
     '   - 工具返回 awaiting_user_confirmation 后，在回复中简明说明方案并提示用户点击下方「确认执行」，严禁谎称已经执行完成。',
     '   - 严禁在用户没有要求操作电脑时擅自调用 dispatch_to_pc_dsh。',
@@ -811,26 +812,37 @@ export async function sendBuiltInDsChat(params: {
           toolOutput = '提议失败：缺少事项标题';
         } else {
           proposedInRound = true;
-          const timeText =
-            typeof args.startAt === 'string'
-              ? args.startAt
-              : typeof args.dueAt === 'string'
-                ? args.dueAt
-                : '';
+          const startStr = typeof args.startAt === 'string' && args.startAt.trim() ? args.startAt.trim() : null;
+          const dueStr = typeof args.dueAt === 'string' && args.dueAt.trim() ? args.dueAt.trim() : null;
+          const startMs = startStr ? Date.parse(startStr) : Number.NaN;
+          const dueMs = dueStr ? Date.parse(dueStr) : Number.NaN;
+          const isDualWindow =
+            !Number.isNaN(startMs) && !Number.isNaN(dueMs) && Math.abs(dueMs - startMs) >= 60_000;
           const locText = typeof args.location === 'string' && args.location.trim() ? ` · ${args.location.trim()}` : '';
+          const timeLines = isDualWindow
+            ? `\n开始（日程）：${startStr!.replace('T', ' ').slice(0, 16)}\n截止（待办）：${dueStr!.replace('T', ' ').slice(0, 16)}`
+            : startStr
+              ? `\n开始：${startStr.replace('T', ' ').slice(0, 16)}`
+              : dueStr
+                ? `\n截止：${dueStr.replace('T', ' ').slice(0, 16)}`
+                : '';
           proposedActions.push({
             id: createId('act'),
             type: 'create_item',
-            label: kind === 'event' ? '新建日程' : '新建待办',
-            summary: `${title}${locText}${timeText ? `\n时间：${timeText.replace('T', ' ').slice(0, 16)}` : ''}`,
+            label: isDualWindow
+              ? '新建双节点（开始日程 + 截止待办）'
+              : kind === 'event'
+                ? '新建日程'
+                : '新建待办',
+            summary: `${title}${locText}${timeLines}`,
             status: 'pending',
             payload: {
               kind,
               title,
               location: typeof args.location === 'string' ? args.location : undefined,
               notes: typeof args.notes === 'string' ? args.notes : undefined,
-              dueAt: typeof args.dueAt === 'string' ? args.dueAt : null,
-              startAt: typeof args.startAt === 'string' ? args.startAt : null,
+              dueAt: dueStr,
+              startAt: startStr,
               tags: Array.isArray(args.tags) ? args.tags.map(String) : undefined,
             },
           });

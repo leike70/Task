@@ -1,4 +1,4 @@
-import { Calendar, Check, Clock, Image as ImageIcon, MapPin, Sparkles } from 'lucide-react';
+import { Calendar, Check, Clock, Image as ImageIcon, Link2, MapPin, Sparkles } from 'lucide-react';
 import { getPrimaryTimestamp, isItemOverdue, type Intake, type Item } from '@shixiang/shared';
 import { extractItemHighlights, formatItemTimeDisplay } from '../lib/format';
 
@@ -43,6 +43,10 @@ export function ItemCard({
           ? 'primary'
           : 'muted';
 
+  const hasMetaPills = Boolean(
+    location || timeInfo.dualCompactLabel || item.linkedItemId
+  );
+
   const hasFooterMeta = Boolean(
     item.tags.length > 0 || hasImages || item.isNew || item.dshSessionId
   );
@@ -63,17 +67,17 @@ export function ItemCard({
             aria-label={isDone ? `取消完成 ${item.title}` : `标记完成 ${item.title}`}
           >
             <span className="m3-checkbox-circle">
-              <Check size={14} strokeWidth={3} />
+              <Check size={13} strokeWidth={3} />
             </span>
           </button>
         ) : (
           <div className="m3-event-badge-icon" aria-label="日程">
-            <Calendar size={16} strokeWidth={2.2} />
+            <Calendar size={14} strokeWidth={2.3} />
           </div>
         )}
       </div>
 
-      {/* Main Content Area: Spacious Title + Dedicated Key Info (Location & Summary) + Right Time Pill */}
+      {/* Main Content Area: Clean 3-Layer Editorial Rhythm (No Box-in-Box Clutter) */}
       <div className="m3-card-body">
         <button
           type="button"
@@ -106,26 +110,28 @@ export function ItemCard({
             )}
           </div>
 
-          {/* Dedicated Key Info Zone: Dual Time Hint + Location Chip + Full 2-Line One-Sentence Summary */}
-          {(timeInfo.dualCompactLabel || location || summary) && (
-            <div className="m3-key-info-box">
-              {(timeInfo.dualCompactLabel || location) && (
-                <div className="m3-key-info-pills">
-                  {timeInfo.dualCompactLabel && (
-                    <div className="m3-dual-time-chip">
-                      <Clock size={12} strokeWidth={2.2} />
-                      <span>{timeInfo.dualCompactLabel}</span>
-                    </div>
-                  )}
-                  {location && (
-                    <div className="m3-location-chip">
-                      <MapPin size={13} strokeWidth={2.2} />
-                      <span>{location}</span>
-                    </div>
-                  )}
-                </div>
+          {summary && <p className="m3-summary-text">{summary}</p>}
+
+          {hasMetaPills && (
+            <div className="m3-card-meta-row">
+              {location && (
+                <span className="m3-meta-pill is-location">
+                  <MapPin size={12} strokeWidth={2.2} />
+                  <span>{location}</span>
+                </span>
               )}
-              {summary && <p className="m3-summary-text">{summary}</p>}
+              {timeInfo.dualCompactLabel && (
+                <span className="m3-meta-pill is-dual">
+                  <Clock size={11.5} strokeWidth={2.2} />
+                  <span>{timeInfo.dualCompactLabel}</span>
+                </span>
+              )}
+              {item.linkedItemId && (
+                <span className="m3-meta-pill is-linked">
+                  <Link2 size={11.5} strokeWidth={2.2} />
+                  <span>{item.kind === 'event' ? '关联截止待办' : '关联开始日程'}</span>
+                </span>
+              )}
             </div>
           )}
         </button>

@@ -128,3 +128,50 @@ test('parseDshExecutionResult parses summary, artifacts, and extractedChanges', 
   assert.equal(parsed.extractedChanges?.length, 1);
   assert.equal(parsed.extractedChanges?.[0]?.title, 'MOOC 第五章作业');
 });
+
+test('reconcileCandidates splits dual startAt+dueAt candidate into linked Start Event and Due Task when enabled', () => {
+  const out = reconcileCandidates({
+    candidates: [
+      {
+        action: 'create',
+        kind: 'task',
+        title: '选课与竞赛报名',
+        location: '教务系统',
+        startAt: '2026-12-23T09:00:00+08:00',
+        dueAt: '2026-12-28T23:59:00+08:00',
+        tags: ['教务'],
+        confidence: 'high',
+      },
+      {
+        action: 'create',
+        kind: 'event',
+        title: '线代期末考试',
+        startAt: '2026-12-24T14:00:00+08:00',
+        endAt: '2026-12-24T16:00:00+08:00',
+        confidence: 'high',
+      },
+    ],
+    existingItems: [],
+    source: 'intake_api',
+    sourceType: 'intake',
+    sourceId: 'in_dual',
+    splitDualTimeItems: true,
+  });
+
+  assert.equal(out.itemsToCreate.length, 3);
+  const startEvent = out.itemsToCreate[0]!;
+  const dueTask = out.itemsToCreate[1]!;
+  const pureExam = out.itemsToCreate[2]!;
+  assert.equal(startEvent.kind, 'event');
+  assert.equal(startEvent.title, '选课与竞赛报名（开始）');
+  assert.equal(startEvent.startAt, '2026-12-23T09:00:00+08:00');
+  assert.equal(startEvent.dueAt, null);
+  assert.equal(dueTask.kind, 'task');
+  assert.equal(dueTask.title, '选课与竞赛报名（截止）');
+  assert.equal(dueTask.dueAt, '2026-12-28T23:59:00+08:00');
+  assert.equal(dueTask.startAt, null);
+  assert.equal(startEvent.linkedItemId, dueTask.id);
+  assert.equal(dueTask.linkedItemId, startEvent.id);
+  assert.equal(pureExam.kind, 'event');
+  assert.equal(pureExam.title, '线代期末考试');
+});

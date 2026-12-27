@@ -90,6 +90,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   preferences: {
     chatIncludeTaskContext: true,
     defaultDshPermission: 'full',
+    splitDualTimeItems: true,
     privilegesUpgradedV2: true,
   },
 };
@@ -174,6 +175,10 @@ export async function loadPersistedState(): Promise<PersistedState> {
           defaultDshPermission: needsPrivilegeUpgrade
             ? 'full'
             : raw.settings?.preferences?.defaultDshPermission ?? 'full',
+          splitDualTimeItems:
+            raw.settings?.preferences?.splitDualTimeItems ??
+            DEFAULT_SETTINGS.preferences!.splitDualTimeItems ??
+            true,
           privilegesUpgradedV2: true,
         },
       },
