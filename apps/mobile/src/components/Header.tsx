@@ -15,6 +15,7 @@ interface HeaderProps {
   searchQuery: string;
   onChangeSearch: (q: string) => void;
   onOpenSettings: () => void;
+  hasUpdateBadge?: boolean;
 }
 
 export function Header({
@@ -28,6 +29,7 @@ export function Header({
   searchQuery,
   onChangeSearch,
   onOpenSettings,
+  hasUpdateBadge = false,
 }: HeaderProps) {
   const [now, setNow] = useState(() => new Date());
   const [searchOpen, setSearchOpen] = useState(false);
@@ -84,12 +86,13 @@ export function Header({
           </button>
           <button
             type="button"
-            className="m3-icon-btn"
+            className="m3-icon-btn m3-icon-btn-has-dot"
             onClick={onOpenSettings}
-            aria-label="打开设置"
-            title="设置"
+            aria-label={hasUpdateBadge ? '打开设置（有新版本可用）' : '打开设置'}
+            title={hasUpdateBadge ? '发现新版本，点击更新' : '设置'}
           >
             <Settings size={19} strokeWidth={2} />
+            {hasUpdateBadge && <span className="m3-update-dot" aria-hidden="true" />}
           </button>
         </div>
       </div>

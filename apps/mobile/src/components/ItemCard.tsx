@@ -1,6 +1,6 @@
-import { Calendar, Check, Clock, Image as ImageIcon, Link2, MapPin, Sparkles } from 'lucide-react';
+import { Check, Clock, Image as ImageIcon, Link2, MapPin, Sparkles } from 'lucide-react';
 import { getPrimaryTimestamp, isItemOverdue, type Intake, type Item } from '@shixiang/shared';
-import { extractItemHighlights, formatItemTimeDisplay } from '../lib/format';
+import { extractItemHighlights, formatItemTimeDisplay, formatTimeClock } from '../lib/format';
 
 interface ItemCardProps {
   item: Item;
@@ -33,6 +33,9 @@ export function ItemCard({
     compactDate = `${d.getMonth() + 1}/${d.getDate()}`;
   }
 
+  const endClock = item.kind === 'event' && item.endAt ? formatTimeClock(item.endAt) : '';
+  const showEndRange = Boolean(endClock && endClock !== timeInfo.clock && !showDateInRightCol);
+
   const timeToneClass = isDone
     ? 'muted'
     : overdue
@@ -43,11 +46,20 @@ export function ItemCard({
           ? 'primary'
           : 'muted';
 
-  const hasMetaPills = Boolean(
-    location || timeInfo.dualCompactLabel || item.linkedItemId
-  );
+  const dateSubText = overdue
+    ? timeInfo.dayTag.replace('已', '').replace(/\s+/g, '')
+    : showDateInRightCol
+      ? timeInfo.tone === 'today' || timeInfo.tone === 'tomorrow' || timeInfo.tone === 'soon'
+        ? `${compactDate} ${timeInfo.dayTag}`
+        : shortDate
+      : showEndRange
+        ? `至 ${endClock}`
+        : timeInfo.tone === 'today' || timeInfo.tone === 'tomorrow'
+          ? timeInfo.dayTag
+          : shortDate;
 
-  const hasFooterMeta = Boolean(
+  const hasMetaLine = Boolean(location || timeInfo.dualCompactLabel || item.linkedItemId);
+  const hasQuietFooter = Boolean(
     item.tags.length > 0 || hasImages || item.isNew || item.dshSessionId
   );
 
@@ -57,27 +69,29 @@ export function ItemCard({
         overdue && !isDone ? 'is-overdue' : ''
       } ${item.kind === 'event' ? 'is-event' : 'is-task'}`}
     >
-      {/* Left Comfortable Touch Target: Checkbox for Tasks, Calendar Pill for Events */}
+      {/* Left Minimal Anchor: Precision Checkbox for Tasks, Architectural Light Pillar for Events */}
       <div className="m3-card-leading">
         {item.kind === 'task' ? (
           <button
             type="button"
-            className={`m3-checkbox-hit ${isDone ? 'checked' : ''} ${overdue && !isDone ? 'overdue' : ''}`}
+            className={`m3-checkbox-hit ${isDone ? 'checked' : ''} ${
+              overdue && !isDone ? 'overdue' : ''
+            }`}
             onClick={() => onToggleDone(item.id)}
             aria-label={isDone ? `取消完成 ${item.title}` : `标记完成 ${item.title}`}
           >
             <span className="m3-checkbox-circle">
-              <Check size={13} strokeWidth={3} />
+              <Check size={12.5} strokeWidth={3} />
             </span>
           </button>
         ) : (
-          <div className="m3-event-badge-icon" aria-label="日程">
-            <Calendar size={14} strokeWidth={2.3} />
+          <div className="m3-event-pillar-wrap" aria-label="日程">
+            <span className="m3-event-pillar" />
           </div>
         )}
       </div>
 
-      {/* Main Content Area: Clean 3-Layer Editorial Rhythm (No Box-in-Box Clutter) */}
+      {/* Main Content Area: Swiss-Precision Typography & Airy Hierarchy */}
       <div className="m3-card-body">
         <button
           type="button"
@@ -90,45 +104,46 @@ export function ItemCard({
             </div>
 
             {timeInfo.hasTime ? (
-              <div className={`m3-time-pill tone-${timeToneClass}`}>
-                <span className="m3-time-pill-clock">{timeInfo.clock}</span>
-                <span className="m3-time-pill-date">
-                  {overdue
-                    ? timeInfo.dayTag.replace('已', '').replace(/\s+/g, '')
-                    : showDateInRightCol
-                      ? timeInfo.tone === 'today' || timeInfo.tone === 'tomorrow' || timeInfo.tone === 'soon'
-                        ? `${compactDate} ${timeInfo.dayTag}`
-                        : shortDate
-                      : shortDate}
+              <div className={`m3-time-anchor tone-${timeToneClass}`}>
+                <span className="m3-time-clock">{timeInfo.clock}</span>
+                <span className="m3-time-sub">
+                  {(timeToneClass === 'overdue' || timeToneClass === 'today') && (
+                    <span className="m3-time-dot" aria-hidden="true" />
+                  )}
+                  <span className="m3-time-sub-text">{dateSubText}</span>
                 </span>
               </div>
             ) : (
-              <div className="m3-time-pill tone-muted">
-                <Clock size={12} />
-                <span className="m3-time-pill-date">随时</span>
+              <div className="m3-time-anchor tone-muted">
+                <span className="m3-time-anytime">随时</span>
               </div>
             )}
           </div>
 
           {summary && <p className="m3-summary-text">{summary}</p>}
 
-          {hasMetaPills && (
-            <div className="m3-card-meta-row">
+          {hasMetaLine && (
+            <div className="m3-card-meta-line">
               {location && (
-                <span className="m3-meta-pill is-location">
-                  <MapPin size={12} strokeWidth={2.2} />
+                <span className="m3-meta-inline is-location">
+                  <MapPin size={12} strokeWidth={2.1} />
                   <span>{location}</span>
                 </span>
               )}
+              {location && timeInfo.dualCompactLabel && (
+                <span className="m3-meta-dot" aria-hidden="true">
+                  ·
+                </span>
+              )}
               {timeInfo.dualCompactLabel && (
-                <span className="m3-meta-pill is-dual">
-                  <Clock size={11.5} strokeWidth={2.2} />
+                <span className="m3-meta-inline is-dual">
+                  <Clock size={11.5} strokeWidth={2.1} />
                   <span>{timeInfo.dualCompactLabel}</span>
                 </span>
               )}
               {item.linkedItemId && (
-                <span className="m3-meta-pill is-linked">
-                  <Link2 size={11.5} strokeWidth={2.2} />
+                <span className="m3-meta-outline-chip">
+                  <Link2 size={11} strokeWidth={2.2} />
                   <span>{item.kind === 'event' ? '关联截止待办' : '关联开始日程'}</span>
                 </span>
               )}
@@ -136,29 +151,27 @@ export function ItemCard({
           )}
         </button>
 
-        {/* Quiet Metadata Footer (Only rendered when tags/image/new/dsh exist) */}
-        {hasFooterMeta && (
-          <div className="m3-card-footer">
-            <div className="m3-card-chips">
-              {item.tags.slice(0, 3).map((tag) => (
-                <span key={tag} className="m3-mini-tag">
-                  #{tag}
-                </span>
-              ))}
-              {hasImages && (
-                <span className="m3-mini-tag has-icon" title="包含原始截图">
-                  <ImageIcon size={11} />
-                  原图
-                </span>
-              )}
-              {item.isNew && (
-                <span className="m3-mini-tag new">
-                  <Sparkles size={10} />
-                  {item.source === 'dsh_dispatch' ? 'DSH回写' : '新入库'}
-                </span>
-              )}
-              {item.dshSessionId && <span className="m3-mini-tag ai">已关联DSH</span>}
-            </div>
+        {/* Ultra-Quiet Metadata Line (No Heavy Dividers or Loud Color Pills) */}
+        {hasQuietFooter && (
+          <div className="m3-card-quiet-meta">
+            {item.tags.slice(0, 3).map((tag) => (
+              <span key={tag} className="m3-quiet-tag">
+                #{tag}
+              </span>
+            ))}
+            {hasImages && (
+              <span className="m3-quiet-tag has-icon" title="包含原始截图">
+                <ImageIcon size={11} strokeWidth={2} />
+                原图
+              </span>
+            )}
+            {item.isNew && (
+              <span className="m3-quiet-tag is-new">
+                <Sparkles size={10.5} strokeWidth={2.2} />
+                {item.source === 'dsh_dispatch' ? 'DSH回写' : '新入库'}
+              </span>
+            )}
+            {item.dshSessionId && <span className="m3-quiet-tag is-ai">DSH</span>}
           </div>
         )}
       </div>

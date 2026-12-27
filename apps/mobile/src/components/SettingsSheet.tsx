@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ArrowDownToLine,
   ArrowLeft,
   Bell,
   Check,
@@ -8,6 +9,7 @@ import {
   Copy,
   Cpu,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   GraduationCap,
@@ -19,6 +21,7 @@ import {
   RefreshCw,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   Upload,
   User,
@@ -35,15 +38,35 @@ import { testApiConnection } from '../lib/ai-chat';
 import { extractHostLabel, maskSecret } from '../lib/format';
 import { getActiveDirectTunnelUrl } from '../lib/mailbox';
 import {
+  downloadAndInstallApkNative,
+  getNativeAppVersion,
   getNotificationDiagnostics,
   getSystemClockSnapshot,
+  installDownloadedApkNative,
+  isNativeAndroidPlatform,
+  openExternalBrowserUrl,
+  openInstallUnknownAppsSettings,
   openSystemExactAlarmSettings,
   openSystemNotificationSettings,
   openSystemOverlaySettings,
   sendInstantTestNotification,
   sendTestNotificationNow,
+  subscribeApkDownloadProgress,
+  type ApkDownloadProgress,
   type NotificationDiagnostics,
 } from '../lib/native-bridge';
+import {
+  checkForAppUpdate,
+  formatBytes,
+  GITHUB_RELEASES_PAGE,
+  loadUpdatePreferences,
+  normalizeVersion,
+  resolveDownloadUrl,
+  saveUpdatePreferences,
+  type DownloadMirrorMode,
+  type ReleaseUpdateInfo,
+  type UpdatePreferences,
+} from '../lib/updater';
 import {
   fetchSchoolStatus,
   loginSchoolAccount,
@@ -61,7 +84,8 @@ export type SettingsSubPage =
   | 'preferences'
   | 'theme'
   | 'notifications'
-  | 'backup';
+  | 'backup'
+  | 'update';
 
 interface SettingsSheetProps {
   open: boolean;
@@ -78,6 +102,8 @@ interface SettingsSheetProps {
   onSetPalette: (palette: ColorPaletteId) => void;
   onExportBackup: () => string;
   onImportBackup: (rawJson: string) => { addedItems: number };
+  availableUpdate?: ReleaseUpdateInfo | null;
+  onUpdateInfoChange?: (info: ReleaseUpdateInfo | null) => void;
 }
 
 const API_PRESETS = [
@@ -159,6 +185,7 @@ const PAGE_TITLES: Record<SettingsSubPage, string> = {
   theme: '外观与撞色主题',
   notifications: '到期提醒',
   backup: '本地备份与恢复',
+  update: '检查更新',
 };
 
 export function SettingsSheet({
@@ -176,8 +203,140 @@ export function SettingsSheet({
   onSetPalette,
   onExportBackup,
   onImportBackup,
+  availableUpdate = null,
+  onUpdateInfoChange,
 }: SettingsSheetProps) {
   const [page, setPage] = useState<SettingsSubPage>('root');
+  const [currentVersion, setCurrentVersion] = useState<string>(() =>
+    normalizeVersion(typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '1.5.0')
+  );
+  const [updatePrefs, setUpdatePrefs] = useState<UpdatePreferences>(() => loadUpdatePreferences());
+  const [updateInfo, setUpdateInfo] = useState<ReleaseUpdateInfo | null>(availableUpdate);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<ApkDownloadProgress | null>(null);
+  const [downloadedApkPath, setDownloadedApkPath] = useState<string | null>(null);
+  const [needsInstallPerm, setNeedsInstallPerm] = useState(false);
+  const [updateFeedback, setUpdateFeedback] = useState<{ ok: boolean; message: string } | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (availableUpdate) {
+      setUpdateInfo(availableUpdate);
+    }
+  }, [availableUpdate]);
+
+  useEffect(() => {
+    if (!open) return;
+    void getNativeAppVersion().then((v) => setCurrentVersion(normalizeVersion(v.versionName)));
+    setUpdatePrefs(loadUpdatePreferences());
+  }, [open]);
+
+  useEffect(() => {
+    if (!downloadingUpdate) return;
+    return subscribeApkDownloadProgress((p) => {
+      setDownloadProgress(p);
+    });
+  }, [downloadingUpdate]);
+
+  const handleCheckUpdateNow = async () => {
+    setCheckingUpdate(true);
+    setUpdateFeedback(null);
+    setNeedsInstallPerm(false);
+    try {
+      const info = await checkForAppUpdate();
+      setUpdateInfo(info);
+      setCurrentVersion(info.currentVersion);
+      onUpdateInfoChange?.(info.hasUpdate ? info : null);
+      if (info.hasUpdate) {
+        setUpdateFeedback({
+          ok: true,
+          message: `发现新版本 v${info.latestVersion}（当前 v${info.currentVersion}）`,
+        });
+      } else {
+        setUpdateFeedback({
+          ok: true,
+          message: `当前已是最新版本 v${info.currentVersion}`,
+        });
+      }
+    } catch (err) {
+      setUpdateFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleDownloadAndInstall = async () => {
+    if (!updateInfo?.apkUrl) {
+      void openExternalBrowserUrl(updateInfo?.releaseUrl || GITHUB_RELEASES_PAGE);
+      return;
+    }
+    const finalUrl = resolveDownloadUrl(updateInfo.apkUrl, updatePrefs);
+    if (!isNativeAndroidPlatform()) {
+      void openExternalBrowserUrl(finalUrl);
+      return;
+    }
+    setDownloadingUpdate(true);
+    setDownloadProgress({ percent: 0, downloadedBytes: 0, totalBytes: updateInfo.apkSizeBytes });
+    setUpdateFeedback(null);
+    setNeedsInstallPerm(false);
+    try {
+      const res = await downloadAndInstallApkNative(finalUrl, updateInfo.latestVersion);
+      if (res.filePath) setDownloadedApkPath(res.filePath);
+      if (res.needsPermission) {
+        setNeedsInstallPerm(true);
+        setUpdateFeedback({
+          ok: false,
+          message: '安装包已下载完成，请先允许「Task」安装未知应用，返回后点「立即安装」即可',
+        });
+      } else {
+        setUpdateFeedback({
+          ok: true,
+          message: '安装包已就绪，正在拉起系统安装界面（覆盖安装不丢数据）',
+        });
+      }
+    } catch (err) {
+      setUpdateFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setDownloadingUpdate(false);
+    }
+  };
+
+  const handleInstallCachedApk = async () => {
+    if (!downloadedApkPath) return;
+    setUpdateFeedback(null);
+    try {
+      const res = await installDownloadedApkNative(downloadedApkPath);
+      if (res.needsPermission) {
+        setNeedsInstallPerm(true);
+        setUpdateFeedback({
+          ok: false,
+          message: '系统仍未开启「允许安装未知应用」，请先点左侧按钮前往开启',
+        });
+      } else {
+        setNeedsInstallPerm(false);
+        setUpdateFeedback({ ok: true, message: '正在拉起系统安装界面…' });
+      }
+    } catch (err) {
+      setUpdateFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const updatePrefField = (patch: Partial<UpdatePreferences>) => {
+    const next = { ...updatePrefs, ...patch };
+    setUpdatePrefs(next);
+    saveUpdatePreferences(next);
+  };
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [showApiKey, setShowApiKey] = useState(false);
   const [showGithubToken, setShowGithubToken] = useState(false);
@@ -599,6 +758,26 @@ export function SettingsSheet({
                 <div className="m3-setting-copy">
                   <span className="m3-setting-title">本地备份与恢复</span>
                   <span className="m3-setting-sub">本机已安全保存 {itemsCount} 条事项</span>
+                </div>
+                <ChevronRight size={18} className="m3-chevron" />
+              </button>
+
+              <button type="button" className="m3-setting-row" onClick={() => setPage('update')}>
+                <span className="m3-tonal-icon tone-blue">
+                  <ArrowDownToLine size={18} />
+                </span>
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">
+                    检查更新
+                    {updateInfo?.hasUpdate && (
+                      <span className="m3-update-pill">新版本 v{updateInfo.latestVersion}</span>
+                    )}
+                  </span>
+                  <span className="m3-setting-sub">
+                    {updateInfo?.hasUpdate
+                      ? `当前 v${currentVersion} · 可升级至 v${updateInfo.latestVersion}`
+                      : `当前版本 v${currentVersion} · GitHub Releases`}
+                  </span>
                 </div>
                 <ChevronRight size={18} className="m3-chevron" />
               </button>
@@ -1400,6 +1579,216 @@ export function SettingsSheet({
           </div>
 
           {backupNotice && <div className="m3-inline-feedback ok">{backupNotice}</div>}
+        </div>
+      )}
+
+      {/* ==================== LEVEL 2: CHECK APP UPDATE ==================== */}
+      {page === 'update' && (
+        <div className="m3-sheet-stack m3-subpage-enter">
+          <div className={`m3-dsh-hero ${updateInfo?.hasUpdate ? 'online' : ''}`}>
+            <div className="m3-dsh-hero-icon">
+              {updateInfo?.hasUpdate ? <Sparkles size={19} /> : <CheckCircle2 size={19} />}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="m3-dsh-hero-title">
+                {updateInfo?.hasUpdate
+                  ? `发现新版本 v${updateInfo.latestVersion}`
+                  : `Task v${currentVersion}`}
+              </div>
+              <div className="m3-dsh-hero-sub mono">
+                {updateInfo
+                  ? updateInfo.hasUpdate
+                    ? `当前 v${currentVersion} → 最新 v${updateInfo.latestVersion}${
+                        updateInfo.apkSizeBytes ? ` · ${formatBytes(updateInfo.apkSizeBytes)}` : ''
+                      }`
+                    : `已是最新版本 · 上次检查 ${new Date(updateInfo.checkedAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
+                  : '对接 GitHub Releases（leike70/Task）自动检测'}
+              </div>
+            </div>
+          </div>
+
+          <div className="m3-action-bar">
+            <button
+              type="button"
+              className={updateInfo?.hasUpdate ? 'm3-btn-tonal' : 'm3-btn-filled'}
+              style={{ flex: 1 }}
+              disabled={checkingUpdate || downloadingUpdate}
+              onClick={() => void handleCheckUpdateNow()}
+            >
+              {checkingUpdate ? (
+                <Loader2 size={15} className="spin" />
+              ) : (
+                <RefreshCw size={15} />
+              )}
+              {checkingUpdate ? '正在检查…' : '立即检查更新'}
+            </button>
+
+            {updateInfo?.hasUpdate && (
+              <button
+                type="button"
+                className="m3-btn-filled"
+                style={{ flex: 1.25 }}
+                disabled={downloadingUpdate}
+                onClick={() => void handleDownloadAndInstall()}
+              >
+                {downloadingUpdate ? (
+                  <Loader2 size={15} className="spin" />
+                ) : (
+                  <Download size={15} />
+                )}
+                {downloadingUpdate
+                  ? downloadProgress && downloadProgress.percent >= 0
+                    ? `下载中 ${downloadProgress.percent}%`
+                    : '正在下载…'
+                  : '立即下载更新'}
+              </button>
+            )}
+          </div>
+
+          {downloadingUpdate && downloadProgress && (
+            <div className="m3-update-progress-card">
+              <div className="m3-update-progress-head">
+                <span>正在下载 Task v{updateInfo?.latestVersion}</span>
+                <span className="mono">
+                  {downloadProgress.percent >= 0 ? `${downloadProgress.percent}%` : ''}
+                  {downloadProgress.downloadedBytes > 0
+                    ? ` · ${formatBytes(downloadProgress.downloadedBytes)}${
+                        downloadProgress.totalBytes > 0
+                          ? ` / ${formatBytes(downloadProgress.totalBytes)}`
+                          : ''
+                      }`
+                    : ''}
+                </span>
+              </div>
+              <div className="m3-update-progress-track">
+                <div
+                  className="m3-update-progress-bar"
+                  style={{
+                    width: `${
+                      downloadProgress.percent >= 0
+                        ? Math.max(4, Math.min(100, downloadProgress.percent))
+                        : 35
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {needsInstallPerm && (
+            <div className="m3-action-bar">
+              <button
+                type="button"
+                className="m3-btn-filled"
+                style={{ flex: 1 }}
+                onClick={() => void openInstallUnknownAppsSettings()}
+              >
+                开启安装未知应用权限
+              </button>
+              {downloadedApkPath && (
+                <button
+                  type="button"
+                  className="m3-btn-tonal"
+                  style={{ flex: 1 }}
+                  onClick={() => void handleInstallCachedApk()}
+                >
+                  已开启 · 立即安装
+                </button>
+              )}
+            </div>
+          )}
+
+          {updateFeedback && (
+            <div className={`m3-inline-feedback ${updateFeedback.ok ? 'ok' : 'err'}`}>
+              {updateFeedback.message}
+            </div>
+          )}
+
+          {updateInfo?.notes && (
+            <div className="m3-surface-card">
+              <div className="m3-field-label">
+                {updateInfo.title || `v${updateInfo.latestVersion}`} 更新说明
+              </div>
+              <pre className="m3-update-notes">{updateInfo.notes}</pre>
+            </div>
+          )}
+
+          <div className="m3-sub-block">
+            <div className="m3-group-caption">下载通道与自动检测</div>
+            <div className="m3-list-group">
+              <div className="m3-setting-row">
+                <div className="m3-setting-copy">
+                  <span className="m3-setting-title">启动时自动检查更新</span>
+                  <span className="m3-setting-sub">每 12 小时静默检查一次，有新版本再提醒</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={updatePrefs.autoCheckOnLaunch}
+                  className={`m3-switch ${updatePrefs.autoCheckOnLaunch ? 'on' : ''}`}
+                  onClick={() =>
+                    updatePrefField({ autoCheckOnLaunch: !updatePrefs.autoCheckOnLaunch })
+                  }
+                >
+                  <span className="m3-switch-thumb">
+                    {updatePrefs.autoCheckOnLaunch && <Check size={12} strokeWidth={3} />}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div className="m3-surface-card" style={{ marginTop: 10 }}>
+              <div className="m3-field-label">APK 下载通道</div>
+              <div className="m3-quick-presets">
+                {(
+                  [
+                    { id: 'direct', label: 'GitHub 直连' },
+                    { id: 'ghfast', label: '国内镜像加速' },
+                    { id: 'custom', label: '自定义前缀' },
+                  ] as Array<{ id: DownloadMirrorMode; label: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`m3-tonal-chip ${updatePrefs.mirrorMode === opt.id ? 'active' : ''}`}
+                    onClick={() => updatePrefField({ mirrorMode: opt.id })}
+                  >
+                    {updatePrefs.mirrorMode === opt.id && <Check size={13} strokeWidth={2.6} />}
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {updatePrefs.mirrorMode === 'custom' && (
+                <div className="m3-field-block" style={{ marginTop: 8 }}>
+                  <label className="m3-field-label" htmlFor="update-mirror-prefix">
+                    镜像加速前缀 URL
+                  </label>
+                  <input
+                    id="update-mirror-prefix"
+                    className="m3-input mono"
+                    placeholder="https://ghfast.top/"
+                    value={updatePrefs.customMirrorPrefix}
+                    onChange={(e) => updatePrefField({ customMirrorPrefix: e.target.value })}
+                  />
+                </div>
+              )}
+              <button
+                type="button"
+                className="m3-btn-tonal compact"
+                style={{ marginTop: 8, alignSelf: 'flex-start' }}
+                onClick={() =>
+                  void openExternalBrowserUrl(updateInfo?.releaseUrl || GITHUB_RELEASES_PAGE)
+                }
+              >
+                <ExternalLink size={14} />
+                在浏览器打开 GitHub Releases
+              </button>
+            </div>
+          </div>
+
+          <div className="m3-group-footer">
+            包名固定为 com.shixiang.flow，直接覆盖安装即可无缝升级，本机事项与配置不会丢失。
+          </div>
         </div>
       )}
 

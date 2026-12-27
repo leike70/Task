@@ -71,7 +71,15 @@ if (fs.existsSync(stringsPath)) {
   fs.writeFileSync(stringsPath, stringsXml, 'utf8');
 }
 
-// 3. Ensure Kotlin plugin enabled in app/build.gradle
+// 3. Ensure Kotlin plugin enabled and sync versionName/versionCode from package.json
+const mobilePkg = JSON.parse(fs.readFileSync(path.join(mobileRoot, 'package.json'), 'utf8'));
+const appVersion = String(mobilePkg.version || '1.0.0').trim();
+const verParts = appVersion.replace(/^v/i, '').split('.').map((n) => Number.parseInt(n, 10) || 0);
+const computedVersionCode = Math.max(
+  1,
+  (verParts[0] || 0) * 10000 + (verParts[1] || 0) * 100 + (verParts[2] || 0)
+);
+
 const appGradlePath = path.join(androidDir, 'app', 'build.gradle');
 if (fs.existsSync(appGradlePath)) {
   let gradle = fs.readFileSync(appGradlePath, 'utf8');
@@ -87,6 +95,8 @@ if (fs.existsSync(appGradlePath)) {
       `compileOptions {\n        sourceCompatibility JavaVersion.VERSION_21\n        targetCompatibility JavaVersion.VERSION_21\n    }\n    kotlinOptions {\n        jvmTarget = '21'\n    }\n    buildTypes {`
     );
   }
+  gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${computedVersionCode}`);
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${appVersion}"`);
   fs.writeFileSync(appGradlePath, gradle, 'utf8');
 }
 
@@ -218,6 +228,7 @@ const manifest = `<?xml version="1.0" encoding="utf-8"?>
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>
 `;
 

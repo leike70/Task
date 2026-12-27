@@ -77,6 +77,26 @@ interface WidgetBridgePluginInterface {
     cancelled?: boolean;
     files?: PickedChatFilePayload[];
   }>;
+  getAppVersion(): Promise<{ versionName: string; versionCode: number }>;
+  openExternalUrl(options: { url: string }): Promise<void>;
+  openInstallPermissionSettings(): Promise<void>;
+  downloadAndInstallApk(options: {
+    url: string;
+    versionName?: string;
+  }): Promise<{ ok: boolean; needsPermission: boolean; filePath?: string }>;
+  installDownloadedApk(options: {
+    filePath: string;
+  }): Promise<{ ok: boolean; needsPermission: boolean }>;
+  addListener(
+    eventName: 'apkDownloadProgress',
+    listenerFunc: (event: ApkDownloadProgress) => void
+  ): Promise<{ remove: () => Promise<void> }>;
+}
+
+export interface ApkDownloadProgress {
+  percent: number;
+  downloadedBytes: number;
+  totalBytes: number;
 }
 
 const WidgetBridge = registerPlugin<WidgetBridgePluginInterface>('WidgetBridge');
@@ -548,4 +568,88 @@ export async function notifyDispatchCompleted(title: string, summary: string): P
   } catch {
     // ignore
   }
+}
+
+export async function getNativeAppVersion(): Promise<{
+  versionName: string;
+  versionCode: number;
+}> {
+  const fallback = typeof __APP_VERSION__ === 'string' && __APP_VERSION__ ? __APP_VERSION__ : '1.5.0';
+  if (!Capacitor.isNativePlatform()) {
+    return { versionName: fallback, versionCode: 0 };
+  }
+  try {
+    const info = await WidgetBridge.getAppVersion();
+    if (info?.versionName) {
+      return {
+        versionName: info.versionName,
+        versionCode: Number(info.versionCode) || 0,
+      };
+    }
+  } catch {
+    // fallback to build-time version
+  }
+  return { versionName: fallback, versionCode: 0 };
+}
+
+export async function openExternalBrowserUrl(url: string): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await WidgetBridge.openExternalUrl({ url });
+      return;
+    } catch {
+      // fallback to window.open
+    }
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export async function openInstallUnknownAppsSettings(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await WidgetBridge.openInstallPermissionSettings();
+  } catch {
+    // ignore
+  }
+}
+
+export async function downloadAndInstallApkNative(
+  url: string,
+  versionName?: string
+): Promise<{ ok: boolean; needsPermission: boolean; filePath?: string }> {
+  if (!Capacitor.isNativePlatform()) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return { ok: true, needsPermission: false };
+  }
+  return WidgetBridge.downloadAndInstallApk({ url, versionName });
+}
+
+export async function installDownloadedApkNative(
+  filePath: string
+): Promise<{ ok: boolean; needsPermission: boolean }> {
+  if (!Capacitor.isNativePlatform()) {
+    return { ok: false, needsPermission: false };
+  }
+  return WidgetBridge.installDownloadedApk({ filePath });
+}
+
+export function subscribeApkDownloadProgress(
+  onProgress: (progress: ApkDownloadProgress) => void
+): () => void {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  let active = true;
+  let handle: { remove: () => Promise<void> } | null = null;
+  void WidgetBridge.addListener('apkDownloadProgress', (event) => {
+    if (active) onProgress(event);
+  }).then((h) => {
+    if (!active) {
+      void h.remove();
+    } else {
+      handle = h;
+    }
+  });
+  return () => {
+    active = false;
+    void handle?.remove();
+  };
 }

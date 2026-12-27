@@ -19,7 +19,16 @@ import { HomeTimeline } from './components/HomeTimeline';
 import { ItemDetailSheet } from './components/ItemDetailSheet';
 import { PendingReviewPanel } from './components/PendingReviewPanel';
 import { SettingsSheet, type SettingsSubPage } from './components/SettingsSheet';
+import { SheetDialog } from './components/SheetDialog';
 import { subscribeNotificationTap } from './lib/native-bridge';
+import {
+  checkForAppUpdate,
+  formatBytes,
+  loadUpdatePreferences,
+  saveUpdatePreferences,
+  shouldAutoCheckNow,
+  type ReleaseUpdateInfo,
+} from './lib/updater';
 import { useAppStore } from './store/useAppStore';
 
 export function App() {
@@ -35,6 +44,35 @@ export function App() {
   const [settingsInitialPage, setSettingsInitialPage] = useState<SettingsSubPage>('root');
   const [detailItemId, setDetailItemId] = useState<string | null>(null);
   const [dispatchItem, setDispatchItem] = useState<Item | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<ReleaseUpdateInfo | null>(null);
+  const [updateBannerOpen, setUpdateBannerOpen] = useState(false);
+
+  // Silent launch update check (respects 12h cooldown & skipped version)
+  useEffect(() => {
+    const prefs = loadUpdatePreferences();
+    if (!shouldAutoCheckNow(prefs)) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void checkForAppUpdate()
+        .then((info) => {
+          if (cancelled) return;
+          if (info.hasUpdate) {
+            setAvailableUpdate(info);
+            const latestPrefs = loadUpdatePreferences();
+            if (latestPrefs.skippedVersion !== info.latestVersion) {
+              setUpdateBannerOpen(true);
+            }
+          }
+        })
+        .catch(() => {
+          // stay silent on network errors during background launch check
+        });
+    }, 2500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   useEffect(() => {
     if (store.incomingShare) {
@@ -70,6 +108,7 @@ export function App() {
     captureOpen: false,
     dispatchCenterOpen: false,
     settingsOpen: false,
+    updateBannerOpen: false,
     activeTab: 'home' as 'home' | 'calendar' | 'chat',
   });
   backStateRef.current = {
@@ -78,6 +117,7 @@ export function App() {
     captureOpen,
     dispatchCenterOpen,
     settingsOpen,
+    updateBannerOpen,
     activeTab,
   };
   const lastBackPressAtRef = useRef(0);
@@ -89,6 +129,10 @@ export function App() {
 
     void CapApp.addListener('backButton', () => {
       const s = backStateRef.current;
+      if (s.updateBannerOpen) {
+        setUpdateBannerOpen(false);
+        return;
+      }
       if (s.dispatchItem) {
         setDispatchItem(null);
         return;
@@ -225,6 +269,7 @@ export function App() {
             searchQuery={searchQuery}
             onChangeSearch={setSearchQuery}
             onOpenSettings={() => openSettingsAt('root')}
+            hasUpdateBadge={Boolean(availableUpdate?.hasUpdate)}
           />
 
           <PendingReviewPanel
@@ -449,7 +494,55 @@ export function App() {
         onSetPalette={store.setPalette}
         onExportBackup={store.exportBackupJson}
         onImportBackup={store.importBackupJson}
+        availableUpdate={availableUpdate}
+        onUpdateInfoChange={setAvailableUpdate}
       />
+
+      <SheetDialog
+        open={Boolean(updateBannerOpen && availableUpdate?.hasUpdate)}
+        onClose={() => setUpdateBannerOpen(false)}
+        title={`发现新版本 v${availableUpdate?.latestVersion ?? ''}`}
+      >
+        {availableUpdate && (
+          <div className="m3-sheet-stack">
+            <div className="m3-surface-card">
+              <div className="m3-setting-title" style={{ marginBottom: 4 }}>
+                当前 v{availableUpdate.currentVersion} → 最新 v{availableUpdate.latestVersion}
+                {availableUpdate.apkSizeBytes
+                  ? `（${formatBytes(availableUpdate.apkSizeBytes)}）`
+                  : ''}
+              </div>
+              <pre className="m3-update-notes">
+                {availableUpdate.notes || '包含体验优化与问题修复，建议升级到最新版本。'}
+              </pre>
+            </div>
+            <div className="m3-action-bar">
+              <button
+                type="button"
+                className="m3-btn-tonal compact"
+                onClick={() => {
+                  const p = loadUpdatePreferences();
+                  saveUpdatePreferences({ ...p, skippedVersion: availableUpdate.latestVersion });
+                  setUpdateBannerOpen(false);
+                }}
+              >
+                忽略此版本
+              </button>
+              <button
+                type="button"
+                className="m3-btn-filled"
+                style={{ flex: 1 }}
+                onClick={() => {
+                  setUpdateBannerOpen(false);
+                  openSettingsAt('update');
+                }}
+              >
+                前往下载更新
+              </button>
+            </div>
+          </div>
+        )}
+      </SheetDialog>
     </div>
   );
 }
