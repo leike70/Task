@@ -638,12 +638,13 @@ textarea:focus-visible {
   box-shadow: none;
 }
 
-/* 1. Top Hero Strip: Big Legible Time (Left) + Harmonious Location Pill (Right) */
+/* 1. Top Hero Strip: Big Legible Time (Left) + Full Unclipped Location/Seat (Right or Full-Width Wrap) */
 .m3-card-hero-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 7px 10px;
   padding-bottom: 10px;
   border-bottom: 1px solid light-dark(rgba(15, 23, 42, 0.05), rgba(255, 255, 255, 0.06));
   cursor: pointer;
@@ -713,18 +714,18 @@ textarea:focus-visible {
   color: var(--text-tertiary);
 }
 
-/* Refined Neutral-Elevated Location Chip (Prominent, Never Clashes with Theme Colors) */
+/* Refined Neutral-Elevated Location Chip (Never Clips Classroom/Seat Numbers) */
 .m3-hero-loc {
   display: inline-flex;
-  align-items: center;
-  gap: 4.5px;
+  align-items: flex-start;
+  gap: 5px;
   min-width: 0;
-  max-width: 56%;
-  padding: 4.5px 10px;
+  max-width: 100%;
+  padding: 5px 10px;
   border-radius: 10px;
   font-size: 13.2px;
   font-weight: 650;
-  line-height: 1.25;
+  line-height: 1.35;
   background: light-dark(#f3f5f9, #232935);
   color: light-dark(#1f2937, #e2e8f0);
   border: 1px solid light-dark(rgba(15, 23, 42, 0.055), rgba(255, 255, 255, 0.06));
@@ -732,6 +733,7 @@ textarea:focus-visible {
 
 .m3-hero-loc svg {
   flex-shrink: 0;
+  margin-top: 2px;
   color: var(--md-primary);
 }
 
@@ -744,9 +746,9 @@ textarea:focus-visible {
 }
 
 .m3-hero-loc span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* 2. Main Row: Leading Control + Full-Width Title & Full Concise Summary */
