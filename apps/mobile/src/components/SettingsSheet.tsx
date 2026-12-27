@@ -56,11 +56,13 @@ import {
   type NotificationDiagnostics,
 } from '../lib/native-bridge';
 import {
+  BUILTIN_MIRROR_PREFIXES,
   checkForAppUpdate,
   formatBytes,
   GITHUB_RELEASES_PAGE,
   loadUpdatePreferences,
   normalizeVersion,
+  resolveDownloadCandidates,
   resolveDownloadUrl,
   saveUpdatePreferences,
   type DownloadMirrorMode,
@@ -275,9 +277,10 @@ export function SettingsSheet({
       void openExternalBrowserUrl(updateInfo?.releaseUrl || GITHUB_RELEASES_PAGE);
       return;
     }
-    const finalUrl = resolveDownloadUrl(updateInfo.apkUrl, updatePrefs);
+    const candidates = resolveDownloadCandidates(updateInfo.apkUrl, updatePrefs);
+    const primaryUrl = candidates[0]?.url || resolveDownloadUrl(updateInfo.apkUrl, updatePrefs);
     if (!isNativeAndroidPlatform()) {
-      void openExternalBrowserUrl(finalUrl);
+      void openExternalBrowserUrl(primaryUrl);
       return;
     }
     setDownloadingUpdate(true);
@@ -285,25 +288,46 @@ export function SettingsSheet({
     setUpdateFeedback(null);
     setNeedsInstallPerm(false);
     try {
-      const res = await downloadAndInstallApkNative(finalUrl, updateInfo.latestVersion);
-      if (res.filePath) setDownloadedApkPath(res.filePath);
-      if (res.needsPermission) {
-        setNeedsInstallPerm(true);
-        setUpdateFeedback({
-          ok: false,
-          message: '安装包已下载完成，请先允许「Task」安装未知应用，返回后点「立即安装」即可',
-        });
-      } else {
+      let lastErr = '';
+      let succeeded = false;
+      for (let i = 0; i < candidates.length; i += 1) {
+        const candidate = candidates[i];
+        if (!candidate) continue;
+        setDownloadProgress({ percent: 0, downloadedBytes: 0, totalBytes: updateInfo.apkSizeBytes });
         setUpdateFeedback({
           ok: true,
-          message: '安装包已就绪，正在拉起系统安装界面（覆盖安装不丢数据）',
+          message:
+            i === 0
+              ? `正在通过「${candidate.label}」下载安装包…`
+              : `上一线路不可用，正在自动切换至「${candidate.label}」(${i + 1}/${candidates.length})…`,
+        });
+        try {
+          const res = await downloadAndInstallApkNative(candidate.url, updateInfo.latestVersion);
+          if (res.filePath) setDownloadedApkPath(res.filePath);
+          if (res.needsPermission) {
+            setNeedsInstallPerm(true);
+            setUpdateFeedback({
+              ok: false,
+              message: '安装包已下载完成，请先允许「Task」安装未知应用，返回后点「立即安装」即可',
+            });
+          } else {
+            setUpdateFeedback({
+              ok: true,
+              message: `已通过「${candidate.label}」下载完成，正在拉起系统安装界面（覆盖安装不丢数据）`,
+            });
+          }
+          succeeded = true;
+          break;
+        } catch (err) {
+          lastErr = err instanceof Error ? err.message : String(err);
+        }
+      }
+      if (!succeeded) {
+        setUpdateFeedback({
+          ok: false,
+          message: `全部 ${candidates.length} 条下载线路均失败（${lastErr || '网络异常'}），请点下方按钮用浏览器下载`,
         });
       }
-    } catch (err) {
-      setUpdateFeedback({
-        ok: false,
-        message: err instanceof Error ? err.message : String(err),
-      });
     } finally {
       setDownloadingUpdate(false);
     }
@@ -1738,12 +1762,12 @@ export function SettingsSheet({
             </div>
 
             <div className="m3-surface-card" style={{ marginTop: 10 }}>
-              <div className="m3-field-label">APK 下载通道</div>
+              <div className="m3-field-label">更新与 APK 下载通道</div>
               <div className="m3-quick-presets">
                 {(
                   [
+                    { id: 'mirror', label: '国内免费镜像' },
                     { id: 'direct', label: 'GitHub 直连' },
-                    { id: 'ghfast', label: '国内镜像加速' },
                     { id: 'custom', label: '自定义前缀' },
                   ] as Array<{ id: DownloadMirrorMode; label: string }>
                 ).map((opt) => (
@@ -1758,15 +1782,24 @@ export function SettingsSheet({
                   </button>
                 ))}
               </div>
+              {updatePrefs.mirrorMode === 'mirror' && (
+                <div className="m3-setting-sub" style={{ marginTop: 8, lineHeight: 1.5 }}>
+                  内置 4 个免代理免费镜像（
+                  {BUILTIN_MIRROR_PREFIXES.map((p) =>
+                    p.replace(/^https?:\/\//, '').replace(/\/+$/, '')
+                  ).join(' → ')}
+                  ），检查版本与下载均支持失败自动切换。
+                </div>
+              )}
               {updatePrefs.mirrorMode === 'custom' && (
                 <div className="m3-field-block" style={{ marginTop: 8 }}>
                   <label className="m3-field-label" htmlFor="update-mirror-prefix">
-                    镜像加速前缀 URL
+                    镜像加速前缀 URL（失败时自动回退内置镜像）
                   </label>
                   <input
                     id="update-mirror-prefix"
                     className="m3-input mono"
-                    placeholder="https://ghfast.top/"
+                    placeholder="https://gh-proxy.org/"
                     value={updatePrefs.customMirrorPrefix}
                     onChange={(e) => updatePrefField({ customMirrorPrefix: e.target.value })}
                   />
